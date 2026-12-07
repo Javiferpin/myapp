@@ -1,0 +1,192 @@
+import './styles.css';
+import { registerSW } from 'virtual:pwa-register';
+import { supabase } from './supabase.js';
+import { subscribe, startAutoSync, sync, syncState, pendingCount, clearLocal, seed, allRaw } from './store.js';
+import { esc, header, toast, download, fmtDate, confirmDialog } from './ui.js';
+import { SEED_EXERCISES } from './gym/seed.js';
+import { gymHome, routinesView, routineEdit, exercisesView } from './gym/home.js';
+import { workoutView, sessionView, runRest } from './gym/workout.js';
+import { historyView, progressView, exerciseView } from './gym/progress.js';
+import { finishedWorkouts, activeWorkout, doneSets } from './gym/stats.js';
+import { get } from './store.js';
+
+registerSW({ immediate: true });
+
+const app = document.getElementById('app');
+let cleanup = null;
+let currentLive = false;
+
+// ---------- Rutas ----------
+const routes = [
+  [/^#?\/?$/, homeView, true],
+  [/^#\/settings$/, settingsView, true],
+  [/^#\/gym$/, gymHome, true],
+  [/^#\/gym\/routines$/, routinesView, true],
+  [/^#\/gym\/routine\/(?<id>[\w-]+)$/, routineEdit, false],
+  [/^#\/gym\/exercises$/, exercisesView, true],
+  [/^#\/gym\/exercise\/(?<id>[\w-]+)$/, exerciseView, true],
+  [/^#\/gym\/workout\/(?<id>[\w-]+)$/, workoutView, false],
+  [/^#\/gym\/session\/(?<id>[\w-]+)$/, sessionView, true],
+  [/^#\/gym\/history$/, historyView, true],
+  [/^#\/gym\/progress$/, progressView, true]
+];
+
+function render() {
+  if (typeof cleanup === 'function') { try { cleanup(); } catch (e) { console.error(e); } }
+  cleanup = null;
+  document.querySelectorAll('.modal-wrap').forEach((m) => m.remove());
+  const hash = location.hash || '#/';
+  for (const [re, view, live] of routes) {
+    const m = hash.match(re);
+    if (m) {
+      currentLive = live;
+      const prevHash = render._last; render._last = hash;
+      if (prevHash !== hash) window.scrollTo(0, 0);
+      cleanup = view(app, m.groups || {});
+      return;
+    }
+  }
+  location.hash = '#/';
+}
+
+// Re-pintar cuando lleguen datos nuevos (solo en pantallas de consulta y sin estar escribiendo)
+let rerenderT = null;
+subscribe(() => {
+  updateSyncDot();
+  if (!currentLive) return;
+  clearTimeout(rerenderT);
+  rerenderT = setTimeout(() => {
+    const a = document.activeElement;
+    if (document.querySelector('.modal-wrap') || (a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName))) return;
+    const y = window.scrollY; render(); window.scrollTo(0, y);
+  }, 300);
+});
+
+function updateSyncDot() {
+  const d = document.querySelector('[data-syncdot]');
+  if (!d) return;
+  const s = syncState.status;
+  d.className = `sync-dot ${s === 'error' ? 'err' : s === 'offline' ? 'off' : pendingCount() ? 'pend' : 'ok'}`;
+  d.title = s === 'offline' ? 'Sin conexión (se guardará al volver)' : s === 'error' ? 'Error al sincronizar' : pendingCount() ? 'Pendiente de sincronizar' : 'Sincronizado';
+}
+
+// ---------- Inicio (lanzador de módulos) ----------
+function homeView(root) {
+  const h = new Date().getHours();
+  const saludo = h < 7 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
+  const act = activeWorkout();
+  const last = finishedWorkouts()[0];
+  root.innerHTML = `
+    ${header('MyApp', { right: '<span class="sync-dot" data-syncdot></span><a class="icon-btn" href="#/settings" aria-label="Ajustes">⚙︎</a>' })}
+    <main class="page">
+      <p class="hello">${saludo} 👋</p>
+      <p class="muted">${fmtDate(new Date().toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      <div class="modules">
+        <a class="module" href="#/gym" style="--c:#4ade80">
+          <span class="module-i">🏋️</span><b>Entrenador</b>
+          <span class="muted small">${act ? '● Entreno en curso' : last ? 'Último: ' + fmtDate(last.startedAt, { weekday: 'short', day: 'numeric' }) : 'Gimnasio y progreso'}</span>
+        </a>
+        <div class="module soon" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b><span class="muted small">Próximamente</span></div>
+        <div class="module soon" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">Próximamente</span></div>
+        <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más módulos</b><span class="muted small">Los iremos añadiendo</span></div>
+      </div>
+    </main>`;
+  updateSyncDot();
+}
+
+// ---------- Ajustes ----------
+function settingsView(root) {
+  supabase.auth.getSession().then(({ data }) => {
+    const email = data.session?.user?.email || '';
+    const s = syncState;
+    root.innerHTML = `
+      ${header('Ajustes', { back: '#/' })}
+      <main class="page">
+        <div class="card"><div class="muted small">Sesión iniciada como</div><b>${esc(email)}</b></div>
+        <h2 class="section">Sincronización</h2>
+        <div class="card">
+          <div class="row between"><span>Estado</span><b>${{ ok: 'Sincronizado ✅', syncing: 'Sincronizando…', offline: 'Sin conexión 📴', error: 'Error ⚠️', idle: '—' }[s.status]}</b></div>
+          <div class="row between"><span>Cambios pendientes</span><b>${pendingCount()}</b></div>
+          <div class="row between"><span>Última sincronización</span><b>${s.last ? new Date(s.last).toLocaleString('es-ES') : '—'}</b></div>
+          ${s.error ? `<div class="small err-text">${esc(s.error)}</div>` : ''}
+          <button class="btn ghost full mt" data-sync>Sincronizar ahora</button>
+        </div>
+        <h2 class="section">Copias de seguridad</h2>
+        <div class="card">
+          <p class="muted small">Descarga todos tus datos a este dispositivo.</p>
+          <button class="btn ghost full" data-json>⬇ Copia completa (JSON)</button>
+          <button class="btn ghost full mt" data-csv>⬇ Series del gimnasio (CSV / Excel)</button>
+        </div>
+        <button class="btn danger full mt" data-logout>Cerrar sesión</button>
+        <p class="muted small center mt">MyApp · versión ${__APP_VERSION__}</p>
+      </main>`;
+    root.querySelector('[data-sync]').onclick = async () => { await sync(); toast(syncState.status === 'ok' ? 'Sincronizado ✅' : 'No se pudo sincronizar'); settingsView(root); };
+    root.querySelector('[data-json]').onclick = () => download(`myapp-copia-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(allRaw().filter((x) => !x.deleted), null, 2));
+    root.querySelector('[data-csv]').onclick = () => download(`myapp-gimnasio-${new Date().toISOString().slice(0, 10)}.csv`, gymCsv(), 'text/csv;charset=utf-8');
+    root.querySelector('[data-logout]').onclick = async () => {
+      const pend = pendingCount();
+      if (!(await confirmDialog(pend ? `Tienes ${pend} cambios sin sincronizar que se perderán. ¿Cerrar sesión igualmente?` : '¿Cerrar sesión en este dispositivo?', 'Cerrar sesión'))) return;
+      await supabase.auth.signOut(); clearLocal(); localStorage.removeItem('myapp:seeded'); localStorage.removeItem('myapp:rest'); location.hash = '#/'; location.reload();
+    };
+  });
+}
+
+function gymCsv() {
+  const rows = [['Fecha', 'Entreno', 'Ejercicio', 'Serie', 'Peso (kg)', 'Reps', 'Segundos', 'Nota']];
+  for (const w of [...finishedWorkouts()].reverse()) {
+    for (const e of w.entries) {
+      const n = (v) => (v == null ? '' : String(v).replace('.', ','));
+      doneSets(e).forEach((s, i) => rows.push([new Date(w.startedAt).toLocaleDateString('es-ES'), w.name || '', get(e.exerciseId)?.name || '', i + 1, n(s.weight), n(s.reps), n(s.secs), e.note || '']));
+    }
+  }
+  return '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
+}
+
+// ---------- Login ----------
+function loginView() {
+  app.innerHTML = `
+    <main class="login">
+      <div class="login-logo">M</div>
+      <h1>MyApp</h1>
+      <p class="muted">Tu espacio personal</p>
+      <form class="card login-card" data-form>
+        <label class="label">Email<input class="input" type="email" name="email" autocomplete="username" required /></label>
+        <label class="label">Contraseña<input class="input" type="password" name="password" autocomplete="current-password" required /></label>
+        <button class="btn primary full" type="submit">Entrar</button>
+        <p class="err-text small" data-err></p>
+      </form>
+    </main>`;
+  app.querySelector('[data-form]').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = 'Entrando…';
+    const { error } = await supabase.auth.signInWithPassword({ email: f.get('email').trim(), password: f.get('password') });
+    if (error) {
+      app.querySelector('[data-err]').textContent = navigator.onLine ? 'Email o contraseña incorrectos.' : 'Necesitas conexión para entrar la primera vez.';
+      btn.disabled = false; btn.textContent = 'Entrar';
+    }
+  };
+}
+
+// ---------- Arranque ----------
+let started = false;
+async function startApp() {
+  if (started) return; started = true;
+  window.addEventListener('hashchange', render);
+  render();
+  runRest();
+  startAutoSync();
+  // Ejercicios iniciales tras la primera sincronización
+  const trySeed = () => {
+    if (localStorage.getItem('myapp:seeded')) return;
+    if (syncState.status === 'ok' || (!navigator.onLine && !localStorage.getItem('myapp:lastSync'))) {
+      seed('exercise', SEED_EXERCISES); localStorage.setItem('myapp:seeded', '1');
+    }
+  };
+  subscribe(trySeed);
+}
+
+supabase.auth.onAuthStateChange((event, session) => {
+  if (session) startApp();
+  else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') { started = false; loginView(); }
+});
