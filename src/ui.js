@@ -77,3 +77,13 @@ export async function copyText(text) {
 }
 
 export const plural = (n, word, pl = word + 's') => `${n} ${n === 1 ? word : pl}`;
+
+/** Mini gráfica en línea (SVG) */
+export function sparkline(values, { w = 90, h = 28, color = '#4ade80' } = {}) {
+  if (!values || values.length < 2) return `<svg width="${w}" height="${h}"></svg>`;
+  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1;
+  const pts = values.map((v, i) => [(i / (values.length - 1)) * (w - 4) + 2, h - 3 - ((v - min) / span) * (h - 6)]);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join('');
+  const lp = pts.at(-1);
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${d}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${lp[0]}" cy="${lp[1]}" r="3" fill="${color}"/></svg>`;
+}

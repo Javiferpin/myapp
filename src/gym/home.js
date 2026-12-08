@@ -90,10 +90,11 @@ export function gymHome(root) {
       <h2 class="section">Mis grupos de ejercicios</h2>
       ${rs.map((r) => {
         const wds = plan.days.map((d, i) => (d.some((it) => it.routineId === r.id) ? WEEKDAYS[i].slice(0, 3) : null)).filter(Boolean);
-        return `<div class="card list-card">
+        return `<div class="card list-card grp-card">
           <a class="grow" href="#/gym/routine/${r.id}"><b>${esc(r.name)}</b>
             <div class="muted small">${plural((r.items || []).length, 'ejercicio')}${wds.length ? ' · ' + wds.join(', ') : ''}</div>
-            <div class="muted small clip">${(r.items || []).map((it) => esc(exerciseName(it.exerciseId))).join(' · ')}</div></a>
+            <div class="grp-ex">${(r.items || []).map((it) => { const st = currentStatus(it.exerciseId); const ex = get(it.exerciseId); const rc = st.sessions ? recommend(it.exerciseId, it.reps) : null;
+              return `<div class="grp-ex-row"><span class="clip">${esc(ex?.name || '')}</span><b>${ex?.type === 'time' ? (st.recordSecs ? st.recordSecs + ' s' : '–') : st.current != null ? String(st.current).replace('.', ',') + ' kg' : '–'}</b><span class="grp-rec" title="${esc(rc?.title || '')}">${rc ? rc.icon : ''}</span></div>`; }).join('')}</div></a>
           <button class="pill go" data-start="${r.id}">▶</button>
         </div>`; }).join('') || '<p class="muted">Crea tus grupos (Pecho, Espalda, Bíceps…) con los ejercicios que haces en cada uno. Luego, cada día, eliges qué grupos entrenas.</p>'}
       <div class="row gap">

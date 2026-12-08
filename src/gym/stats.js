@@ -189,7 +189,7 @@ export function recommend(exId, targetReps, excludeWorkoutId) {
     return { kind: 'down', icon: '😮‍💨', title: `Mantén ${f(top)} kg`, detail: 'La última sesión rindió menos de lo normal. Sin prisa: repite y céntrate en la técnica.', weight: top, reps: target };
   }
   const missing = target ? topSets.reduce((a, s) => a + Math.max(0, target - s.reps), 0) : 0;
-  return { kind: 'keep', icon: '➡️', title: `Mantén ${f(top)} kg`, detail: target ? `Te faltaron ${missing} reps para completar ${topSets.length}×${target}. Cuando lo consigas, subimos peso.` : 'Intenta sumar alguna repetición más que la última vez.', weight: top, reps: target };
+  return { kind: 'keep', icon: '➡️', title: `Mantén ${f(top)} kg`, detail: target ? `Te ${missing === 1 ? 'faltó 1 repetición' : `faltaron ${missing} repeticiones`} para completar ${topSets.length}×${target}. Cuando lo consigas, subimos peso.` : 'Intenta sumar alguna repetición más que la última vez.', weight: top, reps: target };
 }
 
 /** Ejercicio alternativo del mismo grupo muscular (el menos usado últimamente) */
@@ -223,4 +223,29 @@ export function currentStatus(exId) {
     last, record: r ? r.topWeight.topWeight : null, e1rm: r ? r.bestE1rm.bestE1rm : null,
     recordSecs: r ? r.maxSecs.maxSecs : null, sessions: h.length
   };
+}
+
+/** Tendencia de un ejercicio para la pantalla de progreso */
+export function exerciseTrend(exId) {
+  const ex = get(exId);
+  const isTime = ex?.type === 'time';
+  const h = exerciseHistory(exId);
+  if (!h.length) return null;
+  const val = (x) => (isTime ? x.maxSecs : x.topWeight || x.maxReps);
+  const last = h.at(-1);
+  const cur = val(last);
+  // Referencia: la sesión más reciente de hace ≥ 25 días; si no hay, la primera
+  const ref = [...h].reverse().find((x) => new Date(last.date) - new Date(x.date) >= 25 * 86400000) || h[0];
+  const delta = h.length > 1 ? cur - val(ref) : 0;
+  const weeks = Math.max(1, Math.round((new Date(last.date) - new Date(ref.date)) / (7 * 86400000)));
+  const best = Math.max(...h.map(val));
+  const prevBest = h.length > 1 ? Math.max(...h.slice(0, -1).map(val)) : null;
+  const recentPR = h.filter((x, i) => i > 0 && val(x) > Math.max(...h.slice(0, i).map(val)) && Date.now() - new Date(x.date) < 30 * 86400000).at(-1) || null;
+  const rec = recommend(exId);
+  let status = 'flat';
+  if (h.length === 1) status = 'new';
+  else if (rec?.kind === 'stalled') status = 'stalled';
+  else if (delta > 0) status = 'up';
+  else if (delta < 0) status = 'down';
+  return { ex, isTime, h, last, cur, delta, weeks, best, prevBest, recentPR, status, series: h.slice(-12).map(val), unit: isTime ? 's' : (last.topWeight ? 'kg' : 'reps'), daysAgo: Math.floor((Date.now() - new Date(last.date)) / 86400000) };
 }
