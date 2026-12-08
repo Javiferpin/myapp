@@ -110,7 +110,7 @@ export function chooseGymDay(key) {
     ${rs.length ? `<p class="small">Marca uno o varios grupos. Luego podrás añadir más ejercicios sueltos.</p>
     <div class="check-list">
       ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${planned.includes(r.id) ? 'checked' : ''}/> <span class="grow">🏋️ ${esc(r.name)}<br><span class="muted small">${plural((r.items || []).length, 'ejercicio')}</span></span></label>`).join('')}
-    </div>` : '<p class="muted small">Aún no tienes grupos de ejercicios. Puedes empezar una sesión libre y añadir los ejercicios a mano, o crear tus grupos en Gimnasio.</p>'}
+    </div>` : '<p class="muted small">Aún no tienes grupos de ejercicios. Si alguien te ha compartido los suyos, impórtalos; si no, empieza una sesión libre o crea tus grupos en Gimnasio.</p><a class="btn ghost full center" href="#/gym/import">📥 Importar grupos compartidos</a>'}
     <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-go>Empezar</button></div>`, (el, close) => {
     const upd = () => { const n = el.querySelectorAll('[data-r]:checked').length; el.querySelector('[data-go]').textContent = n ? `Empezar (${n} ${n === 1 ? 'grupo' : 'grupos'})` : 'Sesión libre'; };
     el.querySelectorAll('[data-r]').forEach((c) => (c.onchange = upd)); upd();
