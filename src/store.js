@@ -27,6 +27,19 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 
 export const uid = () => crypto.randomUUID();
 
+// ---------- Ids propios de cada usuario ----------
+let currentUser = null;
+export function setUser(id) { currentUser = id; }
+/** Id fijo por usuario para datos únicos (plan, ajustes…). Si existe el id antiguo compartido y es tuyo, se sigue usando. */
+export function scopedId(n, legacy) {
+  if (legacy && items[legacy]) return legacy;
+  const u = currentUser || '00000000-0000-4000-8000-000000000000';
+  return `f${String(n).padStart(7, '0')}${u.slice(8)}`;
+}
+/** Id determinista por usuario para los ejercicios iniciales */
+export const seedId = (i) => `e${i.toString(16).padStart(7, '0')}${(currentUser || '00000000-0000-4000-8000-000000000000').slice(8)}`;
+export const hasAny = (kind) => Object.values(items).some((it) => it.kind === kind);
+
 /** Lista de elementos vivos de un tipo */
 export function list(kind) {
   return Object.values(items).filter((it) => it.kind === kind && !it.deleted).map((it) => ({ id: it.id, ...it.data }));

@@ -1,9 +1,10 @@
 // Plan semanal y actividades por día (gimnasio + correr)
-import { get, put } from '../store.js';
+import { get, put, scopedId } from '../store.js';
 import { finishedWorkouts, activeWorkout } from '../gym/stats.js';
 import { runs } from '../run/stats.js';
 
-const PLAN_ID = '00000000-0000-4000-8000-000000000001';
+const PLAN_ID_LEGACY = '00000000-0000-4000-8000-000000000001';
+const PLAN_ID_FN = () => scopedId(1, PLAN_ID_LEGACY);
 export const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 export const WD_SHORT = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
@@ -20,11 +21,11 @@ export const todayKey = () => dayKey(new Date());
 
 /** Plan: days[0..6] = [{ type: 'gym', routineId } | { type: 'run' }] (vacío = descanso) */
 export function getPlan() {
-  const p = get(PLAN_ID);
+  const p = get(PLAN_ID_FN());
   const days = p?.days && p.days.length === 7 ? p.days : [[], [], [], [], [], [], []];
   return { days: days.map((d) => (d || []).filter((it) => it.type !== 'gym' || get(it.routineId))) };
 }
-export function savePlan(plan) { put('weekplan', { id: PLAN_ID, days: plan.days }); }
+export function savePlan(plan) { put('weekplan', { id: PLAN_ID_FN(), days: plan.days }); }
 
 export const plannedFor = (date) => getPlan().days[wd(date)];
 

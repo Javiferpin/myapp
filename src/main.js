@@ -1,7 +1,7 @@
 import './styles.css';
 import { registerSW } from 'virtual:pwa-register';
 import { supabase } from './supabase.js';
-import { subscribe, startAutoSync, sync, syncState, pendingCount, clearLocal, seed, allRaw } from './store.js';
+import { subscribe, startAutoSync, sync, syncState, pendingCount, clearLocal, seed, allRaw, setUser, seedId, hasAny } from './store.js';
 import { esc, header, toast, download, fmtDate, confirmDialog } from './ui.js';
 import { SEED_EXERCISES } from './gym/seed.js';
 import { gymHome, routineEdit, exercisesView } from './gym/home.js';
@@ -148,6 +148,12 @@ function settingsView(root) {
           <button class="btn ghost full mt" data-csv>⬇ Series del gimnasio (CSV / Excel)</button>
           <button class="btn ghost full mt" data-csvrun>⬇ Carreras (CSV / Excel)</button>
         </div>
+        <h2 class="section">Cuenta</h2>
+        <div class="card">
+          <label class="label">Nueva contraseña<input class="input" type="password" data-pw1 autocomplete="new-password" /></label>
+          <label class="label">Repite la contraseña<input class="input" type="password" data-pw2 autocomplete="new-password" /></label>
+          <button class="btn ghost full" data-pw>Cambiar contraseña</button>
+        </div>
         <button class="btn danger full mt" data-logout>Cerrar sesión</button>
         <p class="muted small center mt">MyApp · versión ${__APP_VERSION__}</p>
       </main>`;
@@ -155,6 +161,14 @@ function settingsView(root) {
     root.querySelector('[data-json]').onclick = () => download(`myapp-copia-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(allRaw().filter((x) => !x.deleted), null, 2));
     root.querySelector('[data-csv]').onclick = () => download(`myapp-gimnasio-${new Date().toISOString().slice(0, 10)}.csv`, gymCsv(), 'text/csv;charset=utf-8');
     root.querySelector('[data-csvrun]').onclick = () => download(`myapp-carreras-${new Date().toISOString().slice(0, 10)}.csv`, runCsv(), 'text/csv;charset=utf-8');
+    root.querySelector('[data-pw]').onclick = async () => {
+      const a = root.querySelector('[data-pw1]').value, b = root.querySelector('[data-pw2]').value;
+      if (a.length < 8) return toast('Mínimo 8 caracteres');
+      if (a !== b) return toast('Las contraseñas no coinciden');
+      if (!navigator.onLine) return toast('Necesitas conexión');
+      const { error } = await supabase.auth.updateUser({ password: a });
+      if (error) toast('No se pudo cambiar: ' + error.message); else { toast('Contraseña cambiada ✅'); root.querySelector('[data-pw1]').value = ''; root.querySelector('[data-pw2]').value = ''; }
+    };
     root.querySelector('[data-logout]').onclick = async () => {
       const pend = pendingCount();
       if (!(await confirmDialog(pend ? `Tienes ${pend} cambios sin sincronizar que se perderán. ¿Cerrar sesión igualmente?` : '¿Cerrar sesión en este dispositivo?', 'Cerrar sesión'))) return;
@@ -219,13 +233,14 @@ async function startApp() {
   const trySeed = () => {
     if (localStorage.getItem('myapp:seeded')) return;
     if (syncState.status === 'ok' || (!navigator.onLine && !localStorage.getItem('myapp:lastSync'))) {
-      seed('exercise', SEED_EXERCISES); localStorage.setItem('myapp:seeded', '1');
+      if (!hasAny('exercise')) seed('exercise', SEED_EXERCISES.map((e, i) => ({ ...e, id: seedId(i + 1) })));
+      localStorage.setItem('myapp:seeded', '1');
     }
   };
   subscribe(trySeed);
 }
 
 supabase.auth.onAuthStateChange((event, session) => {
-  if (session) startApp();
+  if (session) { setUser(session.user.id); startApp(); }
   else if (event === 'SIGNED_OUT' || event === 'INITIAL_SESSION') { started = false; loginView(); }
 });

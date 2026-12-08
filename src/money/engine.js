@@ -1,7 +1,8 @@
 // Finanzas: cuentas, fotos mensuales de saldos y cálculos derivados
-import { list, get, put } from '../store.js';
+import { list, get, put, scopedId } from '../store.js';
 
-const SETTINGS_ID = '00000000-0000-4000-8000-000000000003';
+const SETTINGS_ID_LEGACY = '00000000-0000-4000-8000-000000000003';
+const SETTINGS_ID_FN = () => scopedId(3, SETTINGS_ID_LEGACY);
 export const ACCOUNT_TYPES = [
   ['cash', 'Cuenta corriente', '🏦'],
   ['savings', 'Cuenta remunerada / ahorro', '💶'],
@@ -10,9 +11,9 @@ export const ACCOUNT_TYPES = [
 export const typeOf = (t) => ACCOUNT_TYPES.find((x) => x[0] === t) || ACCOUNT_TYPES[0];
 
 export function settings() {
-  return { salary: null, payments: 14, extraMonths: [6, 12], fixed: [], setup: false, ...(get(SETTINGS_ID) || {}) };
+  return { salary: null, payments: 14, extraMonths: [6, 12], fixed: [], setup: false, ...(get(SETTINGS_ID_FN()) || {}) };
 }
-export function saveSettings(s) { const { id, ...rest } = s; put('finsettings', { id: SETTINGS_ID, ...rest }); }
+export function saveSettings(s) { const { id, ...rest } = s; put('finsettings', { id: SETTINGS_ID_FN(), ...rest }); }
 
 export const accounts = (all = false) => list('account').filter((a) => all || !a.archived).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 export const snapshots = () => list('snapshot').sort((a, b) => a.month.localeCompare(b.month));

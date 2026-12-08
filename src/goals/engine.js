@@ -1,5 +1,5 @@
 // Motor de Objetivos: progreso de retos, propuestas, XP/niveles y logros
-import { list, get, put } from '../store.js';
+import { list, get, put, scopedId } from '../store.js';
 import { finishedWorkouts, exerciseHistory, doneSets, increment, recommend, weeklySummary } from '../gym/stats.js';
 import { runs, pace, fmtDur, DISTANCES } from '../run/stats.js';
 
@@ -116,9 +116,10 @@ export function checkCompletions() {
 const inWeeks = (w) => { const d = new Date(Date.now() + w * 7 * DAY); return d.toISOString().slice(0, 10); };
 
 // Preferencias de retos (sincronizadas entre dispositivos)
-const PREFS_ID = '00000000-0000-4000-8000-000000000002';
-export const goalPrefs = () => ({ dismissed: {}, weekly: null, ...(get(PREFS_ID) || {}) });
-const savePrefs = (p) => { const { id, ...rest } = p; put('goalprefs', { id: PREFS_ID, ...rest }); };
+const PREFS_ID_LEGACY = '00000000-0000-4000-8000-000000000002';
+const PREFS_ID_FN = () => scopedId(2, PREFS_ID_LEGACY);
+export const goalPrefs = () => ({ dismissed: {}, weekly: null, ...(get(PREFS_ID_FN()) || {}) });
+const savePrefs = (p) => { const { id, ...rest } = p; put('goalprefs', { id: PREFS_ID_FN(), ...rest }); };
 
 export function proposals() {
   const active = goals().filter((g) => !g.completedAt);
