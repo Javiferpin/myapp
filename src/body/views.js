@@ -1,6 +1,7 @@
 // Peso corporal y medidas
 import { get, put, remove, list } from '../store.js';
-import { esc, header, num, toast, confirmDialog, fmtDate } from '../ui.js';
+import { esc, header, num, toast, confirmDialog, fmtDate, modal, copyText } from '../ui.js';
+import { bodyAnalysis, bodyClaudePrompt } from './analysis.js';
 import { lineChart, destroyCharts } from '../charts.js';
 import { finishedWorkouts, exerciseHistory } from '../gym/stats.js';
 
@@ -87,6 +88,10 @@ export function bodyView(root) {
         <div class="stat"><div class="stat-v">${S.count}</div><div class="stat-l">registros</div></div>
       </div>` : !ws.length ? '<div class="empty">⚖️<p>Apunta tu peso para empezar a ver su evolución. Con una vez por semana es suficiente.</p></div>' : ''}
 
+      ${ws.length ? `<h2 class="section">🧠 Análisis: peso + medidas + fuerza</h2>
+      <div class="card">${bodyAnalysis(ws).items.map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span><b>${esc(t.title)}</b><br>${esc(t.text)}</span></div>`).join('')}</div>
+      <button class="btn ghost full" data-claude>🤖 Pedir análisis completo a Claude</button>` : ''}
+
       ${rel.length ? `<h2 class="section">💪 Fuerza relativa</h2>
       <div class="card quick">${rel.map((r) => `<div class="quick-row"><span>${esc(r.name)} <span class="muted small">1RM ≈ ${f1(r.best, 0)} kg</span></span><b>${f1(r.ratio, 2)}× tu peso</b></div>`).join('')}</div>
       <p class="muted small">Cuántas veces tu peso corporal podrías levantar a una repetición (estimado). Sirve para comparar tu fuerza aunque cambie tu peso.</p>` : ''}
@@ -104,6 +109,17 @@ export function bodyView(root) {
       <a class="btn ghost full" href="#/goals">🎯 Ponerme un objetivo de peso</a>
     </main>`;
   root.querySelectorAll('[data-range]').forEach((b) => (b.onclick = () => { range = Number(b.dataset.range); bodyView(root); }));
+  root.querySelector('[data-claude]')?.addEventListener('click', () => {
+    const text = bodyClaudePrompt(ws);
+    modal(`<h2>Análisis con Claude</h2>
+      <p class="muted small">Copia este resumen de tu peso, medidas y fuerza y pégalo en una conversación con Claude.</p>
+      <textarea class="input mono" rows="10" readonly>${esc(text)}</textarea>
+      <div class="row gap end"><button class="btn ghost" data-close>Cerrar</button><button class="btn primary" data-copy>Copiar resumen</button></div>`,
+    (el, close) => {
+      el.querySelector('[data-close]').onclick = close;
+      el.querySelector('[data-copy]').onclick = async () => { const ok = await copyText(text); if (!ok) el.querySelector('textarea').select(); toast(ok ? 'Copiado. Pégalo en Claude 👍' : 'Selecciona el texto y cópialo'); };
+    });
+  });
   root.querySelector('[data-all]')?.addEventListener('click', (e) => { root.querySelectorAll('.more-bw').forEach((n) => (n.hidden = false)); e.currentTarget.remove(); });
   if (ws.length > 1 && shown.length) {
     const labels = shown.map((x) => fmtDate(x.date, { day: 'numeric', month: 'short' }));
