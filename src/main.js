@@ -9,6 +9,8 @@ import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
 import { finishedWorkouts, activeWorkout, doneSets } from './gym/stats.js';
 import { get } from './store.js';
+import { runHome, runForm, runHistory, runProgress, shoesView } from './run/views.js';
+import { runs, pace, typeInfo } from './run/stats.js';
 
 registerSW({ immediate: true });
 
@@ -28,7 +30,13 @@ const routes = [
   [/^#\/gym\/workout\/(?<id>[\w-]+)$/, workoutView, false],
   [/^#\/gym\/session\/(?<id>[\w-]+)$/, sessionView, true],
   [/^#\/gym\/history$/, historyView, true],
-  [/^#\/gym\/progress$/, progressView, true]
+  [/^#\/gym\/progress$/, progressView, true],
+  [/^#\/run$/, runHome, true],
+  [/^#\/run\/new$/, runForm, false],
+  [/^#\/run\/edit\/(?<id>[\w-]+)$/, runForm, false],
+  [/^#\/run\/history$/, runHistory, true],
+  [/^#\/run\/progress$/, runProgress, true],
+  [/^#\/run\/shoes$/, shoesView, true]
 ];
 
 function render() {
@@ -76,6 +84,7 @@ function homeView(root) {
   const saludo = h < 7 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
   const act = activeWorkout();
   const last = finishedWorkouts()[0];
+  const lastRun = runs()[0];
   root.innerHTML = `
     ${header('MyApp', { right: '<span class="sync-dot" data-syncdot></span><a class="icon-btn" href="#/settings" aria-label="Ajustes">⚙︎</a>' })}
     <main class="page">
@@ -86,7 +95,8 @@ function homeView(root) {
           <span class="module-i">🏋️</span><b>Entrenador</b>
           <span class="muted small">${act ? '● Entreno en curso' : last ? 'Último: ' + fmtDate(last.startedAt, { weekday: 'short', day: 'numeric' }) : 'Gimnasio y progreso'}</span>
         </a>
-        <div class="module soon" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b><span class="muted small">Próximamente</span></div>
+        <a class="module" href="#/run" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b>
+          <span class="muted small">${lastRun ? 'Última: ' + Number(lastRun.distanceKm).toLocaleString('es-ES') + ' km · ' + fmtDate(lastRun.date, { weekday: 'short', day: 'numeric' }) : 'Registra tus salidas'}</span></a>
         <div class="module soon" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">Próximamente</span></div>
         <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más módulos</b><span class="muted small">Los iremos añadiendo</span></div>
       </div>
@@ -116,6 +126,7 @@ function settingsView(root) {
           <p class="muted small">Descarga todos tus datos a este dispositivo.</p>
           <button class="btn ghost full" data-json>⬇ Copia completa (JSON)</button>
           <button class="btn ghost full mt" data-csv>⬇ Series del gimnasio (CSV / Excel)</button>
+          <button class="btn ghost full mt" data-csvrun>⬇ Carreras (CSV / Excel)</button>
         </div>
         <button class="btn danger full mt" data-logout>Cerrar sesión</button>
         <p class="muted small center mt">MyApp · versión ${__APP_VERSION__}</p>
@@ -123,6 +134,7 @@ function settingsView(root) {
     root.querySelector('[data-sync]').onclick = async () => { await sync(); toast(syncState.status === 'ok' ? 'Sincronizado ✅' : 'No se pudo sincronizar'); settingsView(root); };
     root.querySelector('[data-json]').onclick = () => download(`myapp-copia-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(allRaw().filter((x) => !x.deleted), null, 2));
     root.querySelector('[data-csv]').onclick = () => download(`myapp-gimnasio-${new Date().toISOString().slice(0, 10)}.csv`, gymCsv(), 'text/csv;charset=utf-8');
+    root.querySelector('[data-csvrun]').onclick = () => download(`myapp-carreras-${new Date().toISOString().slice(0, 10)}.csv`, runCsv(), 'text/csv;charset=utf-8');
     root.querySelector('[data-logout]').onclick = async () => {
       const pend = pendingCount();
       if (!(await confirmDialog(pend ? `Tienes ${pend} cambios sin sincronizar que se perderán. ¿Cerrar sesión igualmente?` : '¿Cerrar sesión en este dispositivo?', 'Cerrar sesión'))) return;
@@ -140,6 +152,13 @@ function gymCsv() {
     }
   }
   return '﻿' + rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n');
+}
+
+function runCsv() {
+  const n = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+  const rows = [['Fecha', 'Tipo', 'Distancia (km)', 'Tiempo (s)', 'Ritmo (s/km)', 'Desnivel (m)', 'Pulsaciones', 'Sensaciones', 'Zapatillas', 'Notas']];
+  for (const r of [...runs()].reverse()) rows.push([new Date(r.date).toLocaleString('es-ES'), typeInfo(r.type)[1], n(r.distanceKm), r.durationSec, n(Math.round(pace(r) || 0)), n(r.elevation), n(r.avgHr), r.feeling || '', r.shoeId ? get(r.shoeId)?.name || '' : '', r.notes || '']);
+  return '\uFEFF' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
 }
 
 // ---------- Login ----------
