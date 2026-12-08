@@ -106,6 +106,8 @@ export function moneyHome(root) {
       </div>` : snaps.length === 1 ? `
       <div class="card"><b>🚀 Punto de partida guardado</b><p class="muted small">El mes que viene, justo después de cobrar, actualiza tus saldos y verás cuánto has ahorrado, cuánto has gastado y cómo van tus inversiones.</p></div>` : ''}
 
+      <a class="card tap list-card calc-link" href="#/money/calc"><span class="ind-i">🧮</span><div class="grow"><b>Calculadora de inversiones</b><div class="muted small">Prueba aportaciones, años y rentabilidades y compara escenarios</div></div><span class="chev">›</span></a>
+
       <h2 class="section">Indicadores</h2>
       <div class="card ind">
         <div class="ind-row"><span class="ind-i">🛟</span><div class="grow"><b>Colchón de emergencia: ${cushion != null ? `${cushion.toLocaleString('es-ES', { maximumFractionDigits: 1 })} meses` : '–'}</b>
@@ -359,5 +361,6 @@ export function moneyTileText() {
   const s = settings();
   if (!s.setup) return 'Configura tus cuentas';
   const last = snapshots().at(-1);
+  if (updateReady().ready) return '📝 Toca actualizar saldos';
   return last ? `Patrimonio ${eur(totalOf(last))}` : 'Sin datos';
 }

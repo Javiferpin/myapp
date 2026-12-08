@@ -45,3 +45,18 @@ function baseOptions(unit) {
     }
   };
 }
+
+/** Gráfica de varias líneas. datasets: [{ label, data, color, fill, dash }] */
+export function multiLineChart(canvas, labels, datasets, { unit = '', stacked = false } = {}) {
+  const c = new Chart(canvas, {
+    type: 'line',
+    data: { labels, datasets: datasets.map((d) => ({ label: d.label, data: d.data, borderColor: d.color, backgroundColor: d.color + '33', fill: d.fill ?? false, tension: 0.25, pointRadius: 0, pointHoverRadius: 4, borderWidth: 2, borderDash: d.dash || [] })) },
+    options: {
+      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { display: true, labels: { boxWidth: 10, boxHeight: 10, color: '#c7d2e0' } }, tooltip: { callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${Number(ctx.parsed.y).toLocaleString('es-ES', { maximumFractionDigits: 0 })}${unit}` } } },
+      scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } }, y: { stacked, grid: { color: '#ffffff10' }, ticks: { maxTicksLimit: 6, callback: (v) => (v >= 1000 ? `${Math.round(v / 1000).toLocaleString('es-ES')}k` : v) } } }
+    }
+  });
+  charts.set(canvas, c);
+  return c;
+}

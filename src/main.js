@@ -9,6 +9,7 @@ import { trainHub, dayView } from './train/hub.js';
 import { goalsView } from './goals/views.js';
 import { xpInfo } from './goals/engine.js';
 import { moneyHome, moneySettings, updateView, moneyTileText, applyPrivacy } from './money/views.js';
+import { calcView } from './money/calc.js';
 import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
@@ -33,6 +34,7 @@ const routes = [
   [/^#\/goals$/, goalsView, true],
   [/^#\/money$/, moneyHome, true],
   [/^#\/money\/settings$/, moneySettings, false],
+  [/^#\/money\/calc$/, calcView, false],
   [/^#\/money\/update(?:\/(?<month>\d{4}-\d{2}))?$/, updateView, false],
   [/^#\/train\/day\/(?<key>\d{4}-\d{2}-\d{2})$/, dayView, true],
   [/^#\/gym\/routine\/(?<id>[\w-]+)$/, routineEdit, false],
