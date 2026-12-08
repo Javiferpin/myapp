@@ -1,12 +1,12 @@
 // Portada de Entrenamiento: hoy, calendario, secciones y avisos
 import { get } from '../store.js';
-import { esc, header, modal, fmtDate } from '../ui.js';
+import { plural, esc, header, modal, fmtDate } from '../ui.js';
 import { getPlan, plannedFor, activitiesOn, activityMap, dayKey, fromKey, todayKey, WEEKDAYS, WD_SHORT, wd } from './plan.js';
 import { insights } from '../gym/coach.js';
 import { runInsights } from '../run/coach.js';
 import { finishedWorkouts, weeklySummary, workoutVolume } from '../gym/stats.js';
 import { weeklyKm, fmtKm, fmtDur, fmtPace, pace, typeInfo } from '../run/stats.js';
-import { startWorkout, routines } from '../gym/home.js';
+import { startWorkout, routines, workoutGroups, entriesFromGroups } from '../gym/home.js';
 
 let calMonth = null; // { y, m }
 
@@ -56,22 +56,20 @@ function todayCard() {
   const rows = [];
 
   if (active) rows.push(`<a class="today-row" href="#/gym/workout/${active.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(active.name)}</b><div class="muted small">En curso</div></div><span class="pill go">Continuar ›</span></a>`);
-  for (const it of planned) {
-    if (it.type === 'gym') {
-      const r = get(it.routineId);
-      const done = gym.find((w) => w.routineId === it.routineId);
-      if (active?.routineId === it.routineId) continue;
-      rows.push(done
-        ? `<a class="today-row" href="#/gym/session/${done.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(r.name)}</b><div class="muted small">Hecho · ${workoutVolume(done).sets} series</div></div><span class="pill ok">✓</span></a>`
-        : `<button class="today-row" data-start="${r.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(r.name)}</b><div class="muted small">${(r.items || []).length} ejercicios</div></div><span class="pill go">Empezar ›</span></button>`);
-    } else if (it.type === 'run') {
-      rows.push(run.length
-        ? `<a class="today-row" href="#/run/edit/${run[0].id}"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Hecho · ${fmtKm(run[0].distanceKm)} en ${fmtDur(run[0].durationSec)}</div></div><span class="pill ok">✓</span></a>`
-        : `<a class="today-row" href="#/run/new"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Apunta tu salida al volver</div></div><span class="pill go blue">Registrar ›</span></a>`);
-    }
+  const gymIds = planned.filter((it) => it.type === 'gym').map((it) => it.routineId);
+  const doneGym = gym.filter((w) => workoutGroups(w).some((g) => gymIds.includes(g)));
+  if (gymIds.length && !doneGym.length && !active) {
+    const names = gymIds.map((id) => get(id)?.name).join(' + ');
+    const nEx = entriesFromGroups(gymIds).length;
+    rows.push(`<button class="today-row" data-start="${gymIds.join(',')}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(names)}</b><div class="muted small">${plural(nEx, 'ejercicio')}</div></div><span class="pill go">Empezar ›</span></button>`);
+  }
+  if (planned.some((it) => it.type === 'run')) {
+    rows.push(run.length
+      ? `<a class="today-row" href="#/run/edit/${run[0].id}"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Hecho · ${fmtKm(run[0].distanceKm)} en ${fmtDur(run[0].durationSec)}</div></div><span class="pill ok">✓</span></a>`
+      : `<a class="today-row" href="#/run/new"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Apunta tu salida al volver</div></div><span class="pill go blue">Registrar ›</span></a>`);
   }
   // Lo hecho hoy que no estaba planificado
-  for (const w of gym) if (!planned.some((it) => it.type === 'gym' && it.routineId === w.routineId)) rows.push(`<a class="today-row" href="#/gym/session/${w.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(w.name)}</b><div class="muted small">Hecho</div></div><span class="pill ok">✓</span></a>`);
+  for (const w of gym) rows.push(`<a class="today-row" href="#/gym/session/${w.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(w.name)}</b><div class="muted small">Hecho · ${workoutVolume(w).sets} series</div></div><span class="pill ok">✓</span></a>`);
   if (!planned.some((it) => it.type === 'run')) for (const r of run) rows.push(`<a class="today-row" href="#/run/edit/${r.id}"><span class="today-i">🏃</span><div class="grow"><b>${fmtKm(r.distanceKm)}</b><div class="muted small">Hecho · ${typeInfo(r.type)[1]}</div></div><span class="pill ok">✓</span></a>`);
 
   const empty = !rows.length;
@@ -92,18 +90,22 @@ function bindToday(root) {
   root.querySelector('[data-free]').onclick = () => chooseGymDay(todayKey());
 }
 
-/** Elegir qué día de gimnasio apuntar para una fecha */
+/** Elegir qué grupos se entrenan en una fecha (uno o varios, o sesión libre) */
 export function chooseGymDay(key) {
   const rs = routines();
   const planned = plannedFor(fromKey(key)).filter((x) => x.type === 'gym').map((x) => x.routineId);
   modal(`
-    <h2>¿Qué entrenaste?</h2>
-    <p class="muted small">${fmtDate(fromKey(key).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
-    <div class="pick-list">
-      ${rs.map((r) => `<button class="pick-item" data-r="${r.id}">${planned.includes(r.id) ? '⭐ ' : ''}${esc(r.name)} <span class="muted small">· ${(r.items || []).length} ejercicios</span></button>`).join('')}
-      <button class="pick-item" data-r="">＋ Entreno libre (sin día)</button>
-    </div>`, (el, close) => {
-    el.querySelectorAll('[data-r]').forEach((b) => (b.onclick = () => { close(); startWorkout(b.dataset.r || null, key); }));
+    <h2>¿Qué entrenas?</h2>
+    <p class="muted small cap">${fmtDate(fromKey(key).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+    ${rs.length ? `<p class="small">Marca uno o varios grupos. Luego podrás añadir más ejercicios sueltos.</p>
+    <div class="check-list">
+      ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${planned.includes(r.id) ? 'checked' : ''}/> <span class="grow">🏋️ ${esc(r.name)}<br><span class="muted small">${plural((r.items || []).length, 'ejercicio')}</span></span></label>`).join('')}
+    </div>` : '<p class="muted small">Aún no tienes grupos de ejercicios. Puedes empezar una sesión libre y añadir los ejercicios a mano, o crear tus grupos en Gimnasio.</p>'}
+    <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-go>Empezar</button></div>`, (el, close) => {
+    const upd = () => { const n = el.querySelectorAll('[data-r]:checked').length; el.querySelector('[data-go]').textContent = n ? `Empezar (${n} ${n === 1 ? 'grupo' : 'grupos'})` : 'Sesión libre'; };
+    el.querySelectorAll('[data-r]').forEach((c) => (c.onchange = upd)); upd();
+    el.querySelector('[data-cancel]').onclick = close;
+    el.querySelector('[data-go]').onclick = () => { const ids = [...el.querySelectorAll('[data-r]:checked')].map((c) => c.dataset.r); close(); startWorkout(ids, key); };
   });
 }
 

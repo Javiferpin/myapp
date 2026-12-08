@@ -1,9 +1,9 @@
 // Entreno en curso: registrar series, temporizador de descanso, terminar
 import { get, put, remove } from '../store.js';
-import { esc, header, num, confirmDialog, modal, toast, fmtDate, fmtDuration, fmtKg } from '../ui.js';
+import { plural, esc, header, num, confirmDialog, modal, toast, fmtDate, fmtDuration, fmtKg } from '../ui.js';
 import { lastPerformance, recommend, increment, setsSummary, exerciseHistory, doneSets, workoutVolume } from './stats.js';
 import { pickExercise } from './picker.js';
-import { buildEntry } from './home.js';
+import { buildEntry, routines, workoutGroups, entriesFromGroups } from './home.js';
 
 let tick = null;
 
@@ -54,7 +54,10 @@ export function workoutView(root, { id, ei }) {
               <div class="muted small">${d.length}/${e.sets.length} series${d.length ? ' · ' + esc(setsSummary(d, ex?.type)) : ''}</div>
               ${!complete && rec ? `<div class="rec-mini ${rec.kind}">${rec.icon} ${esc(rec.title)}</div>` : ''}
             </div><span class="chev">›</span></button>`; }).join('') || '<div class="empty">🏋️<p>Añade tu primer ejercicio</p></div>'}
-        <button class="btn ghost full" data-add-ex>＋ Añadir ejercicio</button>
+        <div class="row gap">
+          <button class="btn ghost grow" data-add-group>＋ Añadir grupo</button>
+          <button class="btn ghost grow" data-add-ex>＋ Ejercicio suelto</button>
+        </div>
         <label class="label">Notas del entreno<textarea class="input" rows="2" data-notes placeholder="Cómo te has sentido, molestias…">${esc(w.notes || '')}</textarea></label>
         <div class="row gap mt">
           <button class="btn danger" data-discard>Descartar</button>
@@ -69,6 +72,20 @@ export function workoutView(root, { id, ei }) {
     root.querySelector('[data-add-ex]').onclick = async () => {
       const exId = await pickExercise();
       if (exId) { w.entries.push(buildEntry(exId, { sets: 3 })); save(true); go(w.entries.length - 1); }
+    };
+    root.querySelector('[data-add-group]').onclick = () => {
+      const rs = routines().filter((r) => !workoutGroups(w).includes(r.id));
+      if (!rs.length) { toast('No tienes más grupos. Créalos en Gimnasio → Mis grupos'); return; }
+      modal(`<h2>Añadir grupo</h2><div class="pick-list">${rs.map((r) => `<button class="pick-item" data-g="${r.id}">🏋️ ${esc(r.name)} <span class="muted small">· ${plural((r.items || []).length, 'ejercicio')}</span></button>`).join('')}</div>`, (el, close) => {
+        el.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => {
+          const g = get(b.dataset.g);
+          const add = entriesFromGroups([g.id], w.entries.map((e) => e.exerciseId));
+          w.entries.push(...add);
+          w.routineIds = [...workoutGroups(w), g.id];
+          w.name = w.routineIds.map((id) => get(id)?.name).filter(Boolean).join(' + ');
+          close(); save(true); draw(); toast(`${g.name} añadido (${plural(add.length, 'ejercicio')})`);
+        }));
+      });
     };
     root.querySelector('[data-discard]').onclick = async () => {
       if (await confirmDialog('¿Descartar este entreno? No se guardará nada.', 'Descartar')) { clearTimeout(saveT); dirty = false; stopRest(); remove(w.id); location.hash = '#/gym'; }

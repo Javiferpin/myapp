@@ -75,3 +75,5 @@ export async function copyText(text) {
     ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} ta.remove(); return ok;
   }
 }
+
+export const plural = (n, word, pl = word + 's') => `${n} ${n === 1 ? word : pl}`;

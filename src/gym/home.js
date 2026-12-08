@@ -1,6 +1,6 @@
 // Pantallas principales del gimnasio: inicio, rutinas, ejercicios
 import { list, get, put, remove } from '../store.js';
-import { esc, header, fmtDate, fmtDuration, confirmDialog, toast, num, copyText, modal } from '../ui.js';
+import { plural, esc, header, fmtDate, fmtDuration, confirmDialog, toast, num, copyText, modal } from '../ui.js';
 import { activeWorkout, finishedWorkouts, exercises, exerciseName, recommend, lastPerformance, records, weekStart } from './stats.js';
 import { getPlan, savePlan, WEEKDAYS, wd, todayKey } from '../train/plan.js';
 import { insights, claudeSummary } from './coach.js';
@@ -15,19 +15,34 @@ export const gymTabs = (active) => `
 
 export const routines = () => list('routine').sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'es'));
 
-/** Empieza (o apunta) un entreno. dateKey opcional para días pasados (AAAA-MM-DD) */
-export function startWorkout(routineId, dateKey) {
+/** Ids de grupos de un entreno (compatible con entrenos antiguos) */
+export const workoutGroups = (w) => w.routineIds || (w.routineId ? [w.routineId] : []);
+
+/** Entradas de varios grupos, sin repetir ejercicios */
+export function entriesFromGroups(ids, skip = []) {
+  const seen = new Set(skip);
+  const out = [];
+  for (const id of ids) for (const it of get(id)?.items || []) {
+    if (!get(it.exerciseId) || seen.has(it.exerciseId)) continue;
+    seen.add(it.exerciseId); out.push(buildEntry(it.exerciseId, it));
+  }
+  return out;
+}
+
+/** Empieza (o apunta) un entreno con uno o varios grupos. dateKey opcional para días pasados (AAAA-MM-DD) */
+export function startWorkout(groupIds, dateKey) {
   const current = activeWorkout();
   if (current) { location.hash = `#/gym/workout/${current.id}`; return; }
-  const r = routineId ? get(routineId) : null;
-  const entries = (r?.items || []).filter((it) => get(it.exerciseId)).map((it) => buildEntry(it.exerciseId, it));
+  const ids = (Array.isArray(groupIds) ? groupIds : String(groupIds || '').split(',')).filter((id) => id && get(id));
+  const groups = ids.map((id) => get(id));
+  const entries = entriesFromGroups(ids);
   let startedAt = new Date().toISOString();
   let past = false;
   if (dateKey && dateKey !== todayKey()) {
     const [y, m, d] = dateKey.split('-').map(Number);
     startedAt = new Date(y, m - 1, d, 18, 0).toISOString(); past = true;
   }
-  const id = put('workout', { name: r?.name || 'Entreno libre', routineId: r?.id || null, startedAt, endedAt: null, past, entries, notes: '' });
+  const id = put('workout', { name: groups.map((g) => g.name).join(' + ') || 'Entreno libre', routineId: ids[0] || null, routineIds: ids, startedAt, endedAt: null, past, entries, notes: '' });
   location.hash = `#/gym/workout/${id}`;
 }
 
@@ -62,26 +77,26 @@ export function gymHome(root) {
         ${WEEKDAYS.map((name, i) => {
           const items = plan.days[i];
           const label = items.length ? items.map((it) => (it.type === 'gym' ? esc(get(it.routineId)?.name) : '🏃 Correr')).join(' + ') : '<span class="muted">Descanso</span>';
-          const gymItem = items.find((it) => it.type === 'gym');
+          const gymIds = items.filter((it) => it.type === 'gym').map((it) => it.routineId);
           return `<div class="week-row ${i === today ? 'is-today' : ''}">
             <button class="week-day" data-wd="${i}"><b>${name.slice(0, 3)}</b>${doneThisWeek.has(i) ? '<i>✓</i>' : ''}</button>
             <button class="week-lbl" data-wd="${i}">${label}</button>
-            ${i === today && gymItem && !act ? `<button class="pill go" data-start="${gymItem.routineId}">Empezar</button>` : '<span class="week-edit" aria-hidden="true">✎</span>'}
+            ${i === today && gymIds.length && !act ? `<button class="pill go" data-start="${gymIds.join(',')}">Empezar</button>` : '<span class="week-edit" aria-hidden="true">✎</span>'}
           </div>`; }).join('')}
       </div>
       <p class="muted small">Toca un día para elegir qué entrenas ese día de la semana.</p>
 
-      <h2 class="section">Mis días de entreno</h2>
+      <h2 class="section">Mis grupos de ejercicios</h2>
       ${rs.map((r) => {
         const wds = plan.days.map((d, i) => (d.some((it) => it.routineId === r.id) ? WEEKDAYS[i].slice(0, 3) : null)).filter(Boolean);
         return `<div class="card list-card">
           <a class="grow" href="#/gym/routine/${r.id}"><b>${esc(r.name)}</b>
-            <div class="muted small">${(r.items || []).length} ejercicios${wds.length ? ' · ' + wds.join(', ') : ''}</div>
+            <div class="muted small">${plural((r.items || []).length, 'ejercicio')}${wds.length ? ' · ' + wds.join(', ') : ''}</div>
             <div class="muted small clip">${(r.items || []).map((it) => esc(exerciseName(it.exerciseId))).join(' · ')}</div></a>
           <button class="pill go" data-start="${r.id}">▶</button>
-        </div>`; }).join('') || '<p class="muted">Crea tus días de entreno (Día pecho, Día pierna…) con sus ejercicios.</p>'}
+        </div>`; }).join('') || '<p class="muted">Crea tus grupos (Pecho, Espalda, Bíceps…) con los ejercicios que haces en cada uno. Luego, cada día, eliges qué grupos entrenas.</p>'}
       <div class="row gap">
-        <button class="btn primary grow" data-new>＋ Nuevo día de entreno</button>
+        <button class="btn primary grow" data-new>＋ Nuevo grupo</button>
         <button class="btn ghost" data-free>Entreno libre</button>
       </div>
 
@@ -94,7 +109,7 @@ export function gymHome(root) {
   root.querySelectorAll('[data-start]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); startWorkout(b.dataset.start); }));
   root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => editWeekday(+b.dataset.wd, () => gymHome(root))));
   root.querySelector('[data-new]').onclick = () => {
-    const id = put('routine', { name: 'Nuevo día', items: [], order: rs.length });
+    const id = put('routine', { name: 'Nuevo grupo', items: [], order: rs.length });
     location.hash = `#/gym/routine/${id}`;
   };
   root.querySelector('[data-free]').onclick = () => startWorkout(null);
@@ -112,7 +127,7 @@ function editWeekday(i, done) {
       ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${cur.some((it) => it.routineId === r.id) ? 'checked' : ''}/> 🏋️ ${esc(r.name)}</label>`).join('')}
       <label class="check-item"><input type="checkbox" data-run ${cur.some((it) => it.type === 'run') ? 'checked' : ''}/> 🏃 Correr</label>
     </div>
-    ${!rs.length ? '<p class="muted small">Todavía no tienes días de entreno: créalos primero en "Mis días de entreno".</p>' : ''}
+    ${!rs.length ? '<p class="muted small">Todavía no tienes grupos: créalos primero en "Mis grupos de ejercicios".</p>' : ''}
     <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-save>Guardar</button></div>`,
   (el, close) => {
     el.querySelector('[data-cancel]').onclick = close;
@@ -148,10 +163,10 @@ export function routineEdit(root, { id }) {
   const draw = () => {
     const plan = getPlan();
     root.innerHTML = `
-      ${header('Día de entreno', { back: '#/gym' })}
+      ${header('Grupo de ejercicios', { back: '#/gym' })}
       <main class="page">
-        <label class="label">Nombre<input class="input big-name" data-name value="${esc(r.name)}" placeholder="Ej: Día pecho" /></label>
-        <div class="label">Qué días de la semana lo haces
+        <label class="label">Nombre<input class="input big-name" data-name value="${esc(r.name)}" placeholder="Ej: Pecho" /></label>
+        <div class="label">Días de la semana en que lo sueles hacer (opcional)
           <div class="chips">${WEEKDAYS.map((n, i) => `<button class="chip ${plan.days[i].some((it) => it.routineId === r.id) ? 'on' : ''}" data-wd="${i}">${n.slice(0, 3)}</button>`).join('')}</div>
         </div>
         <h2 class="section">Ejercicios</h2>
@@ -168,14 +183,14 @@ export function routineEdit(root, { id }) {
               <label class="mini">${get(it.exerciseId)?.type === 'time' ? 'Segundos' : 'Reps'}<input class="input" inputmode="numeric" data-f="reps" data-i="${i}" value="${it.reps ?? ''}" placeholder="10" /></label>
               <label class="mini">Descanso (s)<input class="input" inputmode="numeric" data-f="rest" data-i="${i}" value="${it.rest ?? 90}" /></label>
             </div>
-          </div>`).join('') || '<p class="muted">Añade los ejercicios de este día.</p>'}
+          </div>`).join('') || '<p class="muted">Añade los ejercicios de este grupo.</p>'}
         <button class="btn ghost full" data-add>＋ Añadir ejercicio</button>
         <div class="row gap mt">
           <button class="btn danger" data-remove>Borrar</button>
           <button class="btn primary grow" data-start>▶ Empezar ahora</button>
         </div>
       </main>`;
-    root.querySelector('[data-name]').onchange = (e) => { r.name = e.target.value.trim() || 'Día de entreno'; save(); };
+    root.querySelector('[data-name]').onchange = (e) => { r.name = e.target.value.trim() || 'Grupo'; save(); };
     root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => {
       const p = getPlan(); const i = +b.dataset.wd;
       const has = p.days[i].some((it) => it.routineId === r.id);
