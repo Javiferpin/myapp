@@ -266,3 +266,6 @@ em.g { background: var(--accent); } em.r { background: var(--blue); } em.p { bac
 .set-card:not(.current) { opacity: .75; }
 .set-card.current { border-color: #2f6b45; }
 .mini-check { width: 36px; height: 32px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--accent); font-weight: 900; }
+.ri-name { color: var(--text); font-weight: 700; font-size: 16px; }
+.status { display: flex; flex-direction: column; gap: 3px; font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.input.cur-w { font-weight: 700; color: var(--accent); }

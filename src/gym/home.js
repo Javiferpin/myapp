@@ -1,7 +1,7 @@
 // Pantallas principales del gimnasio: inicio, rutinas, ejercicios
 import { list, get, put, remove } from '../store.js';
-import { plural, esc, header, fmtDate, fmtDuration, confirmDialog, toast, num, copyText, modal } from '../ui.js';
-import { activeWorkout, finishedWorkouts, exercises, exerciseName, recommend, lastPerformance, records, weekStart } from './stats.js';
+import { plural, esc, header, fmtDate, fmtDuration, fmtKg, confirmDialog, toast, num, copyText, modal } from '../ui.js';
+import { activeWorkout, finishedWorkouts, exercises, exerciseName, recommend, lastPerformance, records, weekStart, currentStatus, setsSummary } from './stats.js';
 import { getPlan, savePlan, WEEKDAYS, wd, todayKey } from '../train/plan.js';
 import { insights, claudeSummary } from './coach.js';
 import { pickExercise, exerciseForm } from './picker.js';
@@ -51,8 +51,9 @@ export function buildEntry(exerciseId, it = {}) {
   const rec = recommend(exerciseId, it.reps);
   const last = lastPerformance(exerciseId);
   const isTime = get(exerciseId)?.type === 'time';
-  const w = rec?.weight ?? last?.topWeight ?? null;
-  const reps = rec?.reps ?? it.reps ?? null;
+  const st = currentStatus(exerciseId);
+  const w = st.manual && st.current != null ? st.current : rec?.weight ?? last?.topWeight ?? null;
+  const reps = (st.manual ? it.reps : rec?.reps) ?? it.reps ?? null;
   return {
     exerciseId, targetReps: it.reps || null, rest: it.rest || 90, note: '',
     sets: Array.from({ length: n }, (_, i) => ({ weight: isTime ? null : w, reps: isTime ? null : reps, secs: isTime ? (reps || last?.sets[i]?.secs || null) : null, done: false, prev: last?.sets[i] ? { w: last.sets[i].weight, r: last.sets[i].reps, s: last.sets[i].secs } : null }))
@@ -170,9 +171,9 @@ export function routineEdit(root, { id }) {
           <div class="chips">${WEEKDAYS.map((n, i) => `<button class="chip ${plan.days[i].some((it) => it.routineId === r.id) ? 'on' : ''}" data-wd="${i}">${n.slice(0, 3)}</button>`).join('')}</div>
         </div>
         <h2 class="section">Ejercicios</h2>
-        ${(r.items || []).map((it, i) => `
+        ${(r.items || []).map((it, i) => (() => { const ex = get(it.exerciseId); const isTime = ex?.type === 'time'; const st = currentStatus(it.exerciseId); const rec = recommend(it.exerciseId, it.reps); return `
           <div class="card routine-item">
-            <div class="row between"><b>${i + 1}. ${esc(exerciseName(it.exerciseId))}</b>
+            <div class="row between"><a class="ri-name" href="#/gym/exercise/${it.exerciseId}">${i + 1}. ${esc(ex?.name || 'Ejercicio')}</a>
               <div class="row gap">
                 <button class="icon-btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
                 <button class="icon-btn sm" data-down="${i}" ${i === r.items.length - 1 ? 'disabled' : ''}>↓</button>
@@ -180,10 +181,15 @@ export function routineEdit(root, { id }) {
               </div></div>
             <div class="row gap">
               <label class="mini">Series<input class="input" inputmode="numeric" data-f="sets" data-i="${i}" value="${it.sets ?? 3}" /></label>
-              <label class="mini">${get(it.exerciseId)?.type === 'time' ? 'Segundos' : 'Reps'}<input class="input" inputmode="numeric" data-f="reps" data-i="${i}" value="${it.reps ?? ''}" placeholder="10" /></label>
-              <label class="mini">Descanso (s)<input class="input" inputmode="numeric" data-f="rest" data-i="${i}" value="${it.rest ?? 90}" /></label>
+              <label class="mini">${isTime ? 'Segundos' : 'Reps'}<input class="input" inputmode="numeric" data-f="reps" data-i="${i}" value="${it.reps ?? ''}" placeholder="10" /></label>
+              ${isTime ? '' : `<label class="mini">Peso actual (kg)<input class="input cur-w" inputmode="decimal" data-cw="${it.exerciseId}" value="${st.current != null ? String(st.current).replace('.', ',') : ''}" placeholder="–" /></label>`}
             </div>
-          </div>`).join('') || '<p class="muted">Añade los ejercicios de este grupo.</p>'}
+            <div class="status">
+              ${st.last ? `<div><span class="muted">Último (${fmtDate(st.last.date, { day: 'numeric', month: 'short' })}):</span> ${esc(setsSummary(st.last.sets, ex?.type))}</div>` : '<div class="muted">Aún sin entrenos registrados con este ejercicio.</div>'}
+              ${st.sessions ? `<div><span class="muted">Récord:</span> <b>${isTime ? st.recordSecs + ' s' : fmtKg(st.record)}</b>${!isTime && st.e1rm ? ` <span class="muted">· 1RM ≈ ${fmtKg(Math.round(st.e1rm))}</span>` : ''} <span class="muted">· ${st.sessions} ${st.sessions === 1 ? 'sesión' : 'sesiones'}</span></div>` : ''}
+              ${rec && st.sessions ? `<div class="rec-mini ${rec.kind}">${rec.icon} ${esc(rec.title)}</div>` : ''}
+            </div>
+          </div>`; })()).join('') || '<p class="muted">Añade los ejercicios de este grupo.</p>'}
         <button class="btn ghost full" data-add>＋ Añadir ejercicio</button>
         <div class="row gap mt">
           <button class="btn danger" data-remove>Borrar</button>
@@ -199,6 +205,12 @@ export function routineEdit(root, { id }) {
     }));
     root.querySelectorAll('[data-f]').forEach((inp) => (inp.onchange = () => {
       const v = num(inp.value); r.items[inp.dataset.i][inp.dataset.f] = v == null ? null : Math.round(v); save();
+    }));
+    root.querySelectorAll('[data-cw]').forEach((inp) => (inp.onchange = () => {
+      const ex = get(inp.dataset.cw); if (!ex) return;
+      const v = num(inp.value);
+      put('exercise', { ...ex, currentWeight: v, currentWeightAt: new Date().toISOString() });
+      toast(v != null ? `Peso actual de ${ex.name}: ${String(v).replace('.', ',')} kg` : 'Peso actual borrado');
     }));
     root.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => { r.items.splice(+b.dataset.del, 1); save(); draw(); }));
     root.querySelectorAll('[data-up]').forEach((b) => (b.onclick = () => { const i = +b.dataset.up; [r.items[i - 1], r.items[i]] = [r.items[i], r.items[i - 1]]; save(); draw(); }));

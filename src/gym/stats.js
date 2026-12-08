@@ -154,7 +154,10 @@ export function recommend(exId, targetReps, excludeWorkoutId) {
   const ex = get(exId);
   const h = exerciseHistory(exId, excludeWorkoutId);
   const last = h.at(-1);
-  if (!last) return { kind: 'new', icon: '🆕', title: 'Primera vez', detail: 'Empieza con un peso cómodo y apunta bien: a partir de aquí te iré guiando.', weight: null, reps: targetReps || null };
+  if (!last) {
+    if (ex?.currentWeight) return { kind: 'new', icon: '🆕', title: `Empieza con ${Number(ex.currentWeight).toLocaleString('es-ES')} kg`, detail: 'Es tu peso actual. A partir de este entreno te iré guiando con tus datos.', weight: ex.currentWeight, reps: targetReps || null };
+    return { kind: 'new', icon: '🆕', title: 'Primera vez', detail: 'Empieza con un peso cómodo y apunta bien: a partir de aquí te iré guiando.', weight: null, reps: targetReps || null };
+  }
   if (ex?.type === 'time') {
     const best = Math.max(...h.map((x) => x.maxSecs));
     return { kind: 'up', icon: '⬆️', title: `Intenta ${last.maxSecs + 5} s`, detail: `Última vez ${last.maxSecs} s · récord ${best} s`, weight: null, reps: last.maxSecs + 5 };
@@ -202,4 +205,22 @@ export function alternative(exId) {
   const cands = exercises().filter((e) => e.group === ex.group && e.id !== exId && e.type === ex.type);
   if (!cands.length) return null;
   return cands.sort((a, b) => (used[a.id] || 0) - (used[b.id] || 0))[0];
+}
+
+/**
+ * Situación actual de un ejercicio: peso con el que trabajas ahora.
+ * Usa tu último entreno, salvo que hayas escrito un peso a mano más reciente.
+ */
+export function currentStatus(exId) {
+  const ex = get(exId);
+  const h = exerciseHistory(exId);
+  const last = h.at(-1) || null;
+  const manualNewer = ex?.currentWeight != null && (!last || (ex.currentWeightAt && ex.currentWeightAt > last.date));
+  const current = manualNewer ? ex.currentWeight : last ? last.topWeight : ex?.currentWeight ?? null;
+  const r = h.length ? records(exId) : null;
+  return {
+    current, manual: manualNewer || (!last && ex?.currentWeight != null),
+    last, record: r ? r.topWeight.topWeight : null, e1rm: r ? r.bestE1rm.bestE1rm : null,
+    recordSecs: r ? r.maxSecs.maxSecs : null, sessions: h.length
+  };
 }
