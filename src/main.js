@@ -12,6 +12,8 @@ import { goalsView } from './goals/views.js';
 import { xpInfo } from './goals/engine.js';
 import { moneyHome, moneySettings, updateView, moneyTileText, applyPrivacy } from './money/views.js';
 import { calcView } from './money/calc.js';
+import { SECTIONS, isOn, setSection } from './sections.js';
+import { langTileText, langRoutes } from './lang/views.js';
 import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
@@ -33,6 +35,7 @@ const routes = [
   [/^#\/gym$/, gymHome, true],
   [/^#\/gym\/routines$/, () => { location.hash = '#/gym'; }, false],
   [/^#\/train$/, trainHub, true],
+  ...langRoutes,
   [/^#\/gym\/import(?:\/(?<code>[\w-]+))?$/, importView, false],
   [/^#\/goals$/, goalsView, true],
   [/^#\/body$/, bodyView, true],
@@ -111,13 +114,14 @@ function homeView(root) {
       <p class="hello">${saludo} 👋</p>
       <p class="muted">${fmtDate(new Date().toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div class="modules">
-        <a class="module wide" href="#/train" style="--c:#4ade80">
+        ${isOn('train') ? `<a class="module wide" href="#/train" style="--c:#4ade80">
           <span class="module-i">🏋️</span><b>Entrenamiento</b>
           <span class="muted small">${trainSubtitle(act)}</span>
-          <span class="module-sub">Gimnasio · Correr · Objetivos · Nivel ${xpInfo().level} ${xpInfo().name}</span>
-        </a>
-        <a class="module" href="#/money" style="--c:#fbbf24"><span class="module-i">💰</span><b>Finanzas</b><span class="muted small">${moneyTileText()}</span></a>
-        <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más secciones</b><span class="muted small">Las iremos añadiendo</span></div>
+          <span class="module-sub">Gimnasio · Correr · Peso · Objetivos · Nivel ${xpInfo().level} ${xpInfo().name}</span>
+        </a>` : ''}
+        ${isOn('money') ? `<a class="module" href="#/money" style="--c:#fbbf24"><span class="module-i">💰</span><b>Finanzas</b><span class="muted small">${moneyTileText()}</span></a>` : ''}
+        ${isOn('lang') ? `<a class="module" href="#/lang" style="--c:#38bdf8"><span class="module-i">🗣️</span><b>Idiomas</b><span class="muted small">${langTileText()}</span></a>` : ''}
+        <a class="module soon add" href="#/settings" style="--c:#a78bfa"><span class="module-i">⚙︎</span><b>Mis secciones</b><span class="muted small">Elige qué ver aquí</span></a>
       </div>
     </main>`;
   updateSyncDot();
@@ -139,6 +143,11 @@ function settingsView(root) {
       ${header('Ajustes', { back: '#/' })}
       <main class="page">
         <div class="card"><div class="muted small">Sesión iniciada como</div><b>${esc(displayUser(email))}</b></div>
+        <h2 class="section">Mis secciones</h2>
+        <div class="card">
+          <p class="muted small">Elige qué secciones te salen en el inicio. Solo afecta a tu cuenta.</p>
+          ${SECTIONS.map((sec) => `<label class="check-item"><input type="checkbox" data-sec="${sec.key}" ${isOn(sec.key) ? 'checked' : ''}/> <span class="grow">${sec.icon} ${sec.name}</span></label>`).join('')}
+        </div>
         <h2 class="section">Sincronización</h2>
         <div class="card">
           <div class="row between"><span>Estado</span><b>${{ ok: 'Sincronizado ✅', syncing: 'Sincronizando…', offline: 'Sin conexión 📴', error: 'Error ⚠️', idle: '—' }[s.status]}</b></div>
@@ -163,6 +172,7 @@ function settingsView(root) {
         <button class="btn danger full mt" data-logout>Cerrar sesión</button>
         <p class="muted small center mt">MyApp · versión ${__APP_VERSION__}</p>
       </main>`;
+    root.querySelectorAll('[data-sec]').forEach((c) => (c.onchange = () => { setSection(c.dataset.sec, c.checked); toast(c.checked ? 'Sección activada' : 'Sección ocultada'); }));
     root.querySelector('[data-sync]').onclick = async () => { await sync(); toast(syncState.status === 'ok' ? 'Sincronizado ✅' : 'No se pudo sincronizar'); settingsView(root); };
     root.querySelector('[data-json]').onclick = () => download(`myapp-copia-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(allRaw().filter((x) => !x.deleted), null, 2));
     root.querySelector('[data-csv]').onclick = () => download(`myapp-gimnasio-${new Date().toISOString().slice(0, 10)}.csv`, gymCsv(), 'text/csv;charset=utf-8');

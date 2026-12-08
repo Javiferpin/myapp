@@ -392,3 +392,26 @@ body.private .m-chart canvas { filter: blur(6px); }
 .prof { gap: 8px; text-align: left; }
 .prof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .prof-grid b { font-size: 24px; }
+/* Idiomas */
+.lang-today { background: linear-gradient(160deg, #0c2a3a, var(--bg2) 55%); border-color: #164e63; }
+.lang-today .today-k { color: #38bdf8; }
+.streak { font-size: 26px; font-weight: 900; display: flex; flex-direction: column; align-items: center; line-height: 1; }
+.streak small { font-size: 11px; color: var(--muted); font-weight: 600; margin-top: 2px; }
+.ex-type { font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #38bdf8; }
+.ex-q { font-size: 22px; font-weight: 700; line-height: 1.35; }
+.ex-in { font-size: 18px; }
+.ex [data-body], .ex [data-fb] { display: flex; flex-direction: column; gap: 12px; }
+.opts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.opt { text-align: left; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg2); color: var(--text); font-size: 16px; }
+.opt.right { border-color: var(--accent2); background: #0f2a1a; } .opt.wrong { border-color: var(--danger); background: #2a1212; }
+.opt:disabled { opacity: 1; }
+.fb { gap: 6px; } .fb.good { border-color: #1f5132; background: #0f1f16; } .fb.bad { border-color: #5b2a2a; background: #1f1212; }
+.order-out { min-height: 52px; display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: 14px; }
+.mic { font-size: 18px; } .mic.rec { background: var(--danger); border-color: var(--danger); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .7; } }
+.transcript { gap: 4px; } .line { margin: 0; padding: 8px; border-radius: 10px; cursor: pointer; line-height: 1.45; } .line.now { background: #0c2a3a; }
+.vocab { width: 100%; border: 0; background: none; color: var(--text); text-align: left; }
+.pod-card { gap: 10px; }
+.bubble { gap: 8px; background: linear-gradient(160deg, #0c2a3a, var(--bg2)); border-color: #164e63; }
+.answer { border-color: #1f5132; }
+.done-card { align-items: center; gap: 4px; padding: 24px; } .big-emoji { font-size: 48px; }
