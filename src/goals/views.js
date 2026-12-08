@@ -1,9 +1,9 @@
 // Pantalla de Objetivos (retos, nivel, logros, carreras)
 import { get, put, remove } from '../store.js';
-import { esc, header, modal, toast, num, fmtDate, confirmDialog } from '../ui.js';
+import { esc, header, modal, toast, num, fmtDate, confirmDialog, copyText } from '../ui.js';
 import { exercises } from '../gym/stats.js';
 import { fmtDur, fmtPace, DISTANCES } from '../run/stats.js';
-import { goals, races, goalProgress, checkCompletions, proposals, acceptProposal, dismissProposal, xpInfo, achievements, predictTime, GOAL_XP } from './engine.js';
+import { goals, races, goalProgress, checkCompletions, proposals, acceptProposal, dismissProposal, xpInfo, achievements, predictTime, GOAL_XP, weeklyChallenge, extendGoal, retargetGoal, claudeGoalsPrompt } from './engine.js';
 
 const DAY = 86400000;
 
@@ -27,7 +27,8 @@ export function goalsView(root) {
   const all = goals();
   const active = all.filter((g) => !g.completedAt);
   const done = all.filter((g) => g.completedAt).sort((a, b) => b.completedAt.localeCompare(a.completedAt));
-  const props = proposals();
+  const weekly = weeklyChallenge();
+  const props = proposals().filter((p) => p.key !== weekly?.key);
   const ach = achievements();
   const rc = races();
   const x = xpInfo();
@@ -37,6 +38,15 @@ export function goalsView(root) {
       ${levelCard()}
       <div class="xp-parts muted small">${x.parts.filter((p) => p[1]).map(([n, v]) => `<span>${n} <b>+${v.toLocaleString('es-ES')}</b></span>`).join('')}</div>
 
+      ${weekly ? `
+      <div class="card weekly ${weekly.accepted ? 'is-accepted' : ''}">
+        <div class="weekly-k">⭐ RETO DE LA SEMANA</div>
+        <div class="row between"><b class="weekly-t">${weekly.icon || '🎯'} ${esc(weekly.title)}</b><span class="xp-pill">+${weekly.xp} XP</span></div>
+        <div class="muted small">${esc(weekly.why || '')}</div>
+        ${weekly.accepted ? (weekly.goal?.completedAt ? '<div class="tr up">✓ ¡Cumplido!</div>' : '<div class="tr up">✓ Aceptado · lo tienes en tus retos activos</div>')
+          : `<button class="btn primary full" data-weekly>Aceptar reto de la semana</button>`}
+      </div>` : ''}
+
       <h2 class="section">Mis retos activos</h2>
       ${active.length ? active.map(goalCard).join('') : '<p class="muted small">No tienes retos activos. Acepta alguno de los propuestos o crea el tuyo.</p>'}
       <button class="btn ghost full" data-new-goal>＋ Crear mi propio objetivo</button>
@@ -44,12 +54,15 @@ export function goalsView(root) {
       ${props.length ? `<h2 class="section">🎯 Retos propuestos para ti</h2>
       ${props.map((p, i) => `
         <div class="card prop ${i >= 4 ? 'more-prop' : ''}" ${i >= 4 ? 'hidden' : ''}>
+          ${p.levelUp ? '<div class="lvlup">🔼 SIGUIENTE NIVEL</div>' : ''}
           <div class="row between"><b>${p.icon} ${esc(p.title)}</b><span class="xp-pill">+${p.xp} XP</span></div>
           <div class="muted small">${esc(p.why)}</div>
           <div class="muted small">Plazo: ${fmtDate(p.deadline + 'T12:00', { day: 'numeric', month: 'long' })}</div>
           <div class="row gap"><button class="btn ghost sm" data-skip="${i}">No me interesa</button><button class="btn primary sm grow" data-accept="${i}">Aceptar reto</button></div>
         </div>`).join('')}
       ${props.length > 4 ? `<button class="btn ghost full" data-more>Ver ${props.length - 4} retos más</button>` : ''}` : ''}
+      <button class="btn ghost full" data-claude>🤖 Pedir retos a Claude</button>
+      <p class="muted small center">Los retos se recalculan con tus datos cada vez que entras. Los que descartes vuelven a proponerse, actualizados, a las 2 semanas.</p>
 
       <h2 class="section">🏁 Próximas carreras</h2>
       ${rc.map(raceCard).join('') || '<p class="muted small">¿Te has apuntado a alguna carrera? Añádela para ver la cuenta atrás y tu objetivo.</p>'}
@@ -67,6 +80,18 @@ export function goalsView(root) {
     </main>`;
 
   root.querySelectorAll('[data-accept]').forEach((b) => (b.onclick = () => { acceptProposal(props[+b.dataset.accept]); toast('¡Reto aceptado! 💪'); goalsView(root); }));
+  root.querySelector('[data-weekly]')?.addEventListener('click', () => { acceptProposal(weekly); toast('⭐ ¡Reto de la semana aceptado!'); goalsView(root); });
+  root.querySelector('[data-claude]').onclick = () => {
+    const text = claudeGoalsPrompt();
+    modal(`<h2>Pedir retos a Claude</h2>
+      <p class="muted small">Copia este resumen y pégalo en una conversación con Claude: te propondrá retos a tu medida. Luego puedes crearlos aquí con "Crear mi propio objetivo".</p>
+      <textarea class="input mono" rows="10" readonly>${esc(text)}</textarea>
+      <div class="row gap end"><button class="btn ghost" data-close>Cerrar</button><button class="btn primary" data-copy>Copiar resumen</button></div>`,
+    (el, close) => {
+      el.querySelector('[data-close]').onclick = close;
+      el.querySelector('[data-copy]').onclick = async () => { const ok = await copyText(text); if (!ok) el.querySelector('textarea').select(); toast(ok ? 'Copiado. Pégalo en Claude 👍' : 'Selecciona el texto y cópialo'); };
+    });
+  };
   root.querySelector('[data-more]')?.addEventListener('click', (e) => { root.querySelectorAll('.more-prop').forEach((n) => (n.hidden = false)); e.currentTarget.remove(); });
   root.querySelectorAll('[data-skip]').forEach((b) => (b.onclick = () => { dismissProposal(props[+b.dataset.skip].key); goalsView(root); }));
   root.querySelectorAll('[data-goal]').forEach((b) => (b.onclick = () => goalMenu(get(b.dataset.goal), () => goalsView(root))));
@@ -82,15 +107,33 @@ function goalCard(g) {
     <div class="row between"><b>${g.icon || '🎯'} ${esc(g.title)}</b><span class="xp-pill">+${g.xp || 250} XP</span></div>
     <div class="progress"><div style="width:${Math.round(p.pct * 100)}%"></div></div>
     <div class="row between small"><span>${esc(p.label)}</span><span>${paceTxt}${p.daysLeft != null && p.daysLeft >= 0 ? ` <span class="muted">· ${p.daysLeft} días</span>` : ''}</span></div>
+    ${p.pace === 'late' || p.pace === 'tight' ? `<div class="small adapt">💡 ${p.pace === 'late' ? 'Se acabó el plazo. Toca para ampliarlo o ajustar la meta.' : 'Vas algo justo. Si lo necesitas, toca para darte más margen.'}</div>` : ''}
+    ${!p.pace && p.pct >= 0.8 && !p.done ? '<div class="small adapt good">🔥 ¡Casi lo tienes!</div>' : ''}
   </button>`;
 }
 
 function goalMenu(g, done) {
+  const p = goalProgress(g);
+  const unit = { strength: 'kg', reps: 'reps', consistency: 'entrenos', run_volume: 'km' }[g.type];
   modal(`<h2>${g.icon || '🎯'} ${esc(g.title)}</h2>
-    <p class="muted small">${goalProgress(g).label}${g.deadline ? ' · plazo ' + fmtDate(g.deadline + 'T12:00', { day: 'numeric', month: 'long' }) : ''}</p>
-    <div class="row gap end"><button class="btn danger" data-del>Abandonar reto</button><button class="btn ghost" data-close>Cerrar</button></div>`,
+    <p class="muted small">${esc(p.label)}${g.deadline ? ' · plazo ' + fmtDate(g.deadline + 'T12:00', { day: 'numeric', month: 'long' }) : ''}</p>
+    <div class="progress"><div style="width:${Math.round(p.pct * 100)}%"></div></div>
+    <button class="btn ghost full" data-extend>📅 Ampliar plazo 2 semanas</button>
+    <div class="row gap">
+      ${g.type === 'run_time'
+        ? `<div class="row gap time-in grow"><input class="input" inputmode="numeric" data-m placeholder="min" value="${Math.floor(g.target / 60)}" /><span>:</span><input class="input" inputmode="numeric" data-s placeholder="seg" value="${Math.round(g.target % 60)}" /></div>`
+        : `<label class="mini grow">Nueva meta (${unit})<input class="input" inputmode="decimal" data-target value="${String(g.target).replace('.', ',')}" /></label>`}
+      <button class="btn ghost" data-retarget>Ajustar meta</button>
+    </div>
+    <div class="row gap end"><button class="btn danger" data-del>Abandonar</button><button class="btn primary" data-close>Cerrar</button></div>`,
   (el, close) => {
     el.querySelector('[data-close]').onclick = close;
+    el.querySelector('[data-extend]').onclick = () => { extendGoal(g, 14); close(); toast('Plazo ampliado 2 semanas'); done(); };
+    el.querySelector('[data-retarget]').onclick = () => {
+      const t = g.type === 'run_time' ? (num(el.querySelector('[data-m]').value) || 0) * 60 + (num(el.querySelector('[data-s]').value) || 0) : num(el.querySelector('[data-target]').value);
+      if (!t) return toast('Pon la nueva meta');
+      retargetGoal(g, t); close(); toast('Meta ajustada'); done();
+    };
     el.querySelector('[data-del]').onclick = async () => { close(); if (await confirmDialog('¿Abandonar este reto?', 'Abandonar')) { remove(g.id); done(); } };
   });
 }

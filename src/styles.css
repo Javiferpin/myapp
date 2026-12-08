@@ -305,3 +305,9 @@ em.g { background: var(--accent); } em.r { background: var(--blue); } em.p { bac
 .race { gap: 6px; text-align: left; }
 .countdown { font-weight: 800; color: var(--blue); }
 .race-nums { flex-wrap: wrap; gap: 4px 14px; color: var(--muted); } .race-nums b { color: var(--text); }
+.weekly { gap: 8px; border: 1px solid #a16207; background: radial-gradient(circle at 100% 0%, #713f1255, transparent 60%), linear-gradient(160deg, #2a2108, var(--bg2)); }
+.weekly-k { font-size: 11px; font-weight: 900; letter-spacing: .12em; color: #fbbf24; }
+.weekly-t { font-size: 18px; }
+.weekly.is-accepted { border-color: #1f5132; }
+.lvlup { font-size: 11px; font-weight: 900; letter-spacing: .1em; color: var(--accent); }
+.adapt { color: var(--warn); } .adapt.good { color: var(--accent); }

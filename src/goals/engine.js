@@ -6,6 +6,7 @@ import { runs, pace, fmtDur, DISTANCES } from '../run/stats.js';
 const DAY = 86400000;
 const fmt = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 1 });
 const roundTo = (v, step) => Math.round(v / step) * step;
+export { roundTo };
 
 export const goals = () => list('goal').sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9'));
 export const races = () => list('race').filter((r) => r.date >= new Date(Date.now() - DAY).toISOString()).sort((a, b) => a.date.localeCompare(b.date));
@@ -95,7 +96,7 @@ export function goalProgress(g) {
     const total = new Date(end) - new Date(g.createdAt);
     const elapsed = Date.now() - new Date(g.createdAt);
     daysLeft = Math.ceil((new Date(end) - Date.now()) / DAY);
-    if (daysLeft < 0) paceState = 'late';
+    if (new Date(end) < Date.now()) { paceState = 'late'; daysLeft = -1; }
     else { const exp = Math.min(1, elapsed / total); paceState = pct + 0.05 >= exp ? 'good' : 'tight'; }
   }
   return { cur, pct, done, label, pace: paceState, daysLeft };
@@ -114,9 +115,15 @@ export function checkCompletions() {
 // ---------- Propuestas ----------
 const inWeeks = (w) => { const d = new Date(Date.now() + w * 7 * DAY); return d.toISOString().slice(0, 10); };
 
+// Preferencias de retos (sincronizadas entre dispositivos)
+const PREFS_ID = '00000000-0000-4000-8000-000000000002';
+export const goalPrefs = () => ({ dismissed: {}, weekly: null, ...(get(PREFS_ID) || {}) });
+const savePrefs = (p) => { const { id, ...rest } = p; put('goalprefs', { id: PREFS_ID, ...rest }); };
+
 export function proposals() {
   const active = goals().filter((g) => !g.completedAt);
-  const dismissed = new Set(JSON.parse(localStorage.getItem('myapp:dismissed') || '[]'));
+  const prefs = goalPrefs();
+  const dismissed = new Set(Object.entries(prefs.dismissed).filter(([, ts]) => Date.now() - new Date(ts) < 14 * DAY).map(([k]) => k));
   const has = (key) => active.some((g) => g.key === key) || dismissed.has(key);
   const out = [];
   const ws = finishedWorkouts();
@@ -180,16 +187,58 @@ export function proposals() {
     if (!has(key) && !active.some((g) => g.type === 'run_volume'))
       out.push({ key, type: 'run_volume', target, deadline: inWeeks(4), xp: GOAL_XP.run_volume, icon: '🛣️', title: `${target} km en 4 semanas`, why: last30 ? `En los últimos 30 días hiciste ${fmt(last30)} km.` : 'Un buen volumen para coger fondo.' });
   }
+  // Si acabas de cumplir un reto del mismo tipo, el siguiente es "subir de nivel"
+  const recentDone = goals().filter((g) => g.completedAt && Date.now() - new Date(g.completedAt) < 21 * DAY);
+  for (const p of out) {
+    const prev = recentDone.find((g) => g.type === p.type && (g.exerciseId || null) === (p.exerciseId || null) && (g.distance || null) === (p.distance || null));
+    if (prev) { p.levelUp = true; p.xp = Math.round(p.xp * 1.2); p.why = `Cumpliste "${prev.title}". ¡Siguiente nivel! ` + p.why; }
+  }
   return out;
 }
 
+/** Lunes de la semana actual (AAAA-MM-DD) */
+function weekKey() { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+
+/** Reto de la semana: se elige una vez por semana entre las propuestas, con +50% de XP */
+export function weeklyChallenge() {
+  const wk = weekKey();
+  const prefs = goalPrefs();
+  if (prefs.weekly?.week === wk) {
+    const accepted = goals().find((g) => g.key === prefs.weekly.proposal.key);
+    return { ...prefs.weekly.proposal, accepted: !!accepted, goal: accepted || null };
+  }
+  const props = proposals().filter((p) => !p.key.startsWith('first-'));
+  const pool = props.length ? props : proposals();
+  if (!pool.length) return null;
+  // Rotar el tipo de reto cada semana para variar
+  const types = ['strength', 'consistency', 'run_time', 'reps', 'run_volume'];
+  const n = Math.floor(new Date(wk).getTime() / (7 * DAY));
+  const wanted = types[n % types.length];
+  const pick = pool.find((p) => p.type === wanted) || pool[n % pool.length];
+  const proposal = { ...pick, weekly: true, xp: Math.round(pick.xp * 1.5), deadline: pick.deadline };
+  savePrefs({ ...prefs, weekly: { week: wk, proposal } });
+  return { ...proposal, accepted: false };
+}
+
 export function acceptProposal(p) {
-  const { why, icon, ...g } = p;
-  put('goal', { ...g, icon, createdAt: new Date().toISOString() });
+  const { why, accepted, goal, levelUp, ...g } = p;
+  put('goal', { ...g, createdAt: new Date().toISOString() });
 }
 export function dismissProposal(key) {
-  const s = new Set(JSON.parse(localStorage.getItem('myapp:dismissed') || '[]')); s.add(key);
-  localStorage.setItem('myapp:dismissed', JSON.stringify([...s]));
+  const prefs = goalPrefs();
+  savePrefs({ ...prefs, dismissed: { ...prefs.dismissed, [key]: new Date().toISOString() } });
+}
+
+/** Ajustes de un reto activo */
+export function extendGoal(g, days = 14) {
+  const base = g.deadline && new Date(g.deadline) > new Date() ? new Date(g.deadline) : new Date();
+  put('goal', { ...g, deadline: new Date(base.getTime() + days * DAY).toISOString().slice(0, 10) });
+}
+export function retargetGoal(g, target) {
+  const title = g.type === 'strength' ? g.title.replace(/a [\d.,]+ kg$/, `a ${fmt(target)} kg`)
+    : g.type === 'run_time' ? g.title.replace(/menos de [\d:]+$/, `menos de ${fmtDur(target)}`)
+    : g.title.replace(/^[\d.,]+/, fmt(target));
+  put('goal', { ...g, target, title });
 }
 
 // ---------- XP y niveles ----------
@@ -256,4 +305,32 @@ export function achievements() {
     L('🎯', 'Cumplidor', 'Cumple 3 retos', goalsDone, 3),
     L('🌅', 'Madrugador', 'Entrena antes de las 8:00', early ? 1 : 0, 1)
   ];
+}
+
+/** Resumen para pedir retos a Claude */
+export function claudeGoalsPrompt() {
+  const L = [];
+  const x = xpInfo();
+  L.push('Eres mi entrenador personal. Con estos datos de mi app, propónme 3-5 retos concretos y realistas (con número y plazo) para las próximas semanas: de fuerza, constancia y/o carrera. Explica brevemente por qué cada uno y cómo conseguirlo.');
+  L.push('', `Nivel ${x.level} (${x.name}) · ${x.xp} XP`);
+  const ws = finishedWorkouts();
+  const wk = weeklySummary(8);
+  L.push('', '## Gimnasio', `Entrenos totales: ${ws.length} · por semana (últimas 8): ${wk.map((w) => w.sessions).join(', ')}`);
+  const seen = new Set();
+  ws.slice(0, 40).forEach((w) => w.entries.forEach((e) => seen.add(e.exerciseId)));
+  for (const id of seen) {
+    const ex = get(id); const h = exerciseHistory(id); if (!ex || !h.length) continue;
+    const last = h.at(-1); const first = h.find((x) => new Date(last.date) - new Date(x.date) <= 42 * DAY) || h[0];
+    const v = (y) => (ex.type === 'time' ? `${y.maxSecs}s` : y.topWeight ? `${fmt(y.topWeight)} kg` : `${y.maxReps} reps`);
+    L.push(`- ${ex.name}: ahora ${v(last)} (hace ~6 sem: ${v(first)}), ${h.length} sesiones`);
+  }
+  const rs = runs();
+  L.push('', '## Correr', `Salidas: ${rs.length} · km últimos 30 días: ${fmt(kmBetween(new Date(Date.now() - 30 * DAY).toISOString()))}`);
+  for (const [d, label] of DISTANCES) { const t = bestTimeFor(d); if (t) L.push(`- Mejor ${label}: ${fmtDur(t)}`); }
+  const p10 = predictTime(10); if (p10) L.push(`- 10K estimado hoy: ${fmtDur(p10)}`);
+  const act = goals().filter((g) => !g.completedAt);
+  if (act.length) { L.push('', '## Retos activos'); act.forEach((g) => { const p = goalProgress(g); L.push(`- ${g.title}: ${p.label}${g.deadline ? ` (plazo ${g.deadline})` : ''}`); }); }
+  const done = goals().filter((g) => g.completedAt);
+  if (done.length) { L.push('', '## Retos cumplidos'); done.slice(-5).forEach((g) => L.push(`- ${g.title}`)); }
+  return L.join('\n');
 }
