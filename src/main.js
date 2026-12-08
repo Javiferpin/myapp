@@ -8,6 +8,7 @@ import { gymHome, routineEdit, exercisesView } from './gym/home.js';
 import { trainHub, dayView } from './train/hub.js';
 import { goalsView } from './goals/views.js';
 import { xpInfo } from './goals/engine.js';
+import { moneyHome, moneySettings, updateView, moneyTileText, applyPrivacy } from './money/views.js';
 import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
@@ -30,6 +31,9 @@ const routes = [
   [/^#\/gym\/routines$/, () => { location.hash = '#/gym'; }, false],
   [/^#\/train$/, trainHub, true],
   [/^#\/goals$/, goalsView, true],
+  [/^#\/money$/, moneyHome, true],
+  [/^#\/money\/settings$/, moneySettings, false],
+  [/^#\/money\/update(?:\/(?<month>\d{4}-\d{2}))?$/, updateView, false],
   [/^#\/train\/day\/(?<key>\d{4}-\d{2}-\d{2})$/, dayView, true],
   [/^#\/gym\/routine\/(?<id>[\w-]+)$/, routineEdit, false],
   [/^#\/gym\/exercises$/, exercisesView, true],
@@ -87,6 +91,7 @@ function updateSyncDot() {
 
 // ---------- Inicio (lanzador de módulos) ----------
 function homeView(root) {
+  applyPrivacy();
   const h = new Date().getHours();
   const saludo = h < 7 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
   const act = activeWorkout();
@@ -103,6 +108,7 @@ function homeView(root) {
           <span class="muted small">${trainSubtitle(act)}</span>
           <span class="module-sub">Gimnasio · Correr · Objetivos · Nivel ${xpInfo().level} ${xpInfo().name}</span>
         </a>
+        <a class="module" href="#/money" style="--c:#fbbf24"><span class="module-i">💰</span><b>Finanzas</b><span class="muted small">${moneyTileText()}</span></a>
         <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más secciones</b><span class="muted small">Las iremos añadiendo</span></div>
       </div>
     </main>`;
