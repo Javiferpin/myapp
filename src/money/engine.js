@@ -91,3 +91,28 @@ export function projection(years, { monthly, investReturn = 0, savingsRate = 0 }
   }
   return liquid + invest;
 }
+
+// ---------- Perfiles de inversión ----------
+// % de renta variable de las carteras indexadas de MyInvestor (Clásica 13, Pop 39, Indie 60, Rock 78, Metal 100)
+export const PROFILES = [['Metal', 100], ['Rock', 78], ['Indie', 60], ['Pop', 39], ['Clásica', 13]];
+export function equityPct(a) {
+  if (a.type !== 'invest') return 0;
+  if (a.equityPct != null) return a.equityPct;
+  const p = PROFILES.find(([n]) => new RegExp(n.replace('á', '[aá]'), 'i').test(a.name));
+  return p ? p[1] : 80;
+}
+export const accountFee = (a) => (a.type !== 'invest' ? 0 : a.fee ?? 0.42);
+
+/** Supuestos de rentabilidad anual por escenario (editables en la calculadora) */
+export const DEFAULT_ASSUMPTIONS = {
+  bad: { equity: 1.5, bonds: 2 },
+  mid: { equity: 6.5, bonds: 2.5 },
+  good: { equity: 9, bonds: 3.5 },
+  inflation: 2.5
+};
+/** Rentabilidad neta anual esperada de una cuenta en un escenario */
+export function accountRate(a, sc) {
+  if (a.type !== 'invest') return a.rate || 0;
+  const eq = equityPct(a) / 100;
+  return eq * sc.equity + (1 - eq) * sc.bonds - accountFee(a);
+}

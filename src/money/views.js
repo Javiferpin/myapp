@@ -4,7 +4,7 @@ import { esc, header, num, toast, confirmDialog, sparkline, modal } from '../ui.
 import { lineChart, barChart, destroyCharts } from '../charts.js';
 import {
   settings, saveSettings, accounts, snapshots, snapshotFor, monthKey, monthLabel, prevMonth, fixedTotal, expectedIncome,
-  totalOf, liquidOf, investOf, analyzeMonth, analyses, averages, monthlySpend, projection, ACCOUNT_TYPES, typeOf
+  totalOf, liquidOf, investOf, analyzeMonth, analyses, averages, monthlySpend, projection, ACCOUNT_TYPES, typeOf, equityPct, accountFee
 } from './engine.js';
 
 // ---------- Formato y privacidad ----------
@@ -336,7 +336,7 @@ export function moneySettings(root) {
   draw();
 }
 
-function accountForm(a, done) {
+export function accountForm(a, done) {
   modal(`
     <h2>${a.id ? 'Editar' : 'Nueva'} cuenta</h2>
     <label class="label">Nombre<input class="input" data-n value="${esc(a.name || '')}" /></label>
@@ -344,13 +344,20 @@ function accountForm(a, done) {
       <label class="mini">Tipo<select class="input" data-t>${ACCOUNT_TYPES.map(([k, l]) => `<option value="${k}" ${a.type === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="mini">TAE %<input class="input" inputmode="decimal" data-r value="${inVal(a.rate)}" /></label>
     </div>
+    <div class="row gap" data-inv ${a.type === 'invest' ? '' : 'hidden'}>
+      <label class="mini">% en bolsa (renta variable)<input class="input" inputmode="numeric" data-eq value="${a.type === 'invest' ? equityPct(a) : ''}" /></label>
+      <label class="mini">Comisiones anuales %<input class="input" inputmode="decimal" data-fee value="${inVal(a.type === 'invest' ? accountFee(a) : '')}" /></label>
+    </div>
+    <p class="muted small" data-inv ${a.type === 'invest' ? '' : 'hidden'}>Carteras MyInvestor: Metal 100 % · Rock 78 % · Indie 60 % · Pop 39 % · Clásica 13 % de bolsa.</p>
     ${a.id ? `<label class="row gap"><input type="checkbox" data-arch ${a.archived ? 'checked' : ''}/> Archivada (ya no la uso; se conserva el historial)</label>` : ''}
     <div class="row gap end"><button class="btn ghost" data-c>Cancelar</button><button class="btn primary" data-s>Guardar</button></div>`,
   (el, close) => {
     el.querySelector('[data-c]').onclick = close;
+    el.querySelector('[data-t]').onchange = (e) => el.querySelectorAll('[data-inv]').forEach((n) => (n.hidden = e.target.value !== 'invest'));
     el.querySelector('[data-s]').onclick = () => {
       const name = el.querySelector('[data-n]').value.trim(); if (!name) return;
-      put('account', { ...a, name, type: el.querySelector('[data-t]').value, rate: num(el.querySelector('[data-r]').value), archived: el.querySelector('[data-arch]')?.checked || false, order: a.order ?? accounts(true).length });
+      const type = el.querySelector('[data-t]').value;
+      put('account', { ...a, name, type, rate: num(el.querySelector('[data-r]').value), equityPct: type === 'invest' ? num(el.querySelector('[data-eq]').value) : null, fee: type === 'invest' ? num(el.querySelector('[data-fee]').value) : null, archived: el.querySelector('[data-arch]')?.checked || false, order: a.order ?? accounts(true).length });
       close(); done();
     };
   });

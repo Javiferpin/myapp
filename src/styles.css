@@ -376,3 +376,11 @@ body.private .m-chart canvas { filter: blur(6px); }
 .scen-rate .icon-btn.sm { min-width: 28px; height: 28px; }
 .range { min-width: 0; }
 .scen-rate b { white-space: nowrap; font-size: 13px; }
+.seg { display: flex; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 3px; }
+.seg button { flex: 1; border: 0; background: transparent; padding: 9px; border-radius: 9px; font-weight: 700; color: var(--muted); }
+.seg button.on { background: var(--bg3); color: var(--text); }
+.acc-calc { gap: 6px; }
+.rates { display: flex; gap: 12px; flex-wrap: wrap; font-weight: 700; }
+.linkbtn { border: 0; background: none; color: var(--accent); font-size: 12px; padding: 0 2px; text-decoration: underline; }
+.assm { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px 8px; align-items: center; font-size: 13px; }
+.assm .input { padding: 8px; text-align: center; }
