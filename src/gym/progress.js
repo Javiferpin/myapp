@@ -1,7 +1,7 @@
 // Historial y progreso con gráficas
 import { get } from '../store.js';
 import { esc, header, fmtDate, fmtDuration, fmtKg, sparkline } from '../ui.js';
-import { finishedWorkouts, workoutVolume, exerciseHistory, records, exercises, setsSummary, exerciseTrend, currentStatus, recommend } from './stats.js';
+import { activeWorkout, finishedWorkouts, workoutVolume, exerciseHistory, records, exercises, setsSummary, exerciseTrend, currentStatus, recommend } from './stats.js';
 import { gymTabs, routines } from './home.js';
 import { exerciseForm } from './picker.js';
 import { lineChart, barChart, destroyCharts } from '../charts.js';
@@ -38,33 +38,34 @@ export function progressView(root) {
   const stalled = all.filter((t) => t.status === 'stalled').length;
   const prs = all.filter((t) => t.recentPR).sort((a, b) => b.recentPR.date.localeCompare(a.recentPR.date));
 
-  // Agrupar por tus grupos; lo que no esté en ninguno va a "Otros"
+  // Agrupar por tus grupos (también ejercicios sin entrenos); lo demás va a "Otros"
   const placed = new Set();
   const sections = routines().map((r) => {
-    const items = (r.items || []).map((it) => trends[it.exerciseId]).filter(Boolean);
-    items.forEach((t) => placed.add(t.ex.id));
+    const items = (r.items || []).filter((it) => get(it.exerciseId) && !placed.has(it.exerciseId)).map((it) => { placed.add(it.exerciseId); return trends[it.exerciseId] || { empty: true, ex: get(it.exerciseId) }; });
     return { name: r.name, items };
   }).filter((sct) => sct.items.length);
   const others = all.filter((t) => !placed.has(t.ex.id));
   if (others.length) sections.push({ name: 'Otros ejercicios', items: others });
+  const active = activeWorkout();
 
   root.innerHTML = `
     ${header('Progreso', { back: '#/gym' })}
     <main class="page">
-      ${all.length ? `
-      <div class="stats-row">
+      ${active ? `<a class="card banner" href="#/gym/workout/${active.id}"><div><b>Tienes un entreno sin terminar</b><div class="muted small">${esc(active.name)} · cuenta para el progreso cuando pulses "Terminar entreno"</div></div><span class="chev">Abrir ›</span></a>` : ''}
+      ${all.length || sections.length ? `
+      ${all.length ? `<div class="stats-row">
         <div class="stat"><div class="stat-v up-c">${up}</div><div class="stat-l">ejercicios mejorando</div></div>
         <div class="stat"><div class="stat-v warn-c">${stalled}</div><div class="stat-l">estancados</div></div>
         <div class="stat"><div class="stat-v pr-c">${prs.length}</div><div class="stat-l">récords en 30 días</div></div>
-      </div>
+      </div>` : '<p class="muted small">Todavía no hay entrenos terminados. Aquí tienes tus ejercicios: en cuanto termines un entreno empezarás a ver su evolución.</p>'}
       ${prs.length ? `<h2 class="section">🏆 Récords recientes</h2><div class="card">
         ${prs.slice(0, 6).map((t) => `<a class="pr-row" href="#/gym/exercise/${t.ex.id}"><span>${esc(t.ex.name)}</span><b>${fmtVal(t, t.isTime ? t.recentPR.maxSecs : t.recentPR.topWeight || t.recentPR.maxReps)}</b><span class="muted small">${fmtDate(t.recentPR.date, { day: 'numeric', month: 'short' })}</span></a>`).join('')}
       </div>` : ''}
       ${sections.map((sct) => `
         <h2 class="section">${esc(sct.name)}</h2>
-        <div class="card prog-list">${sct.items.map(progRow).join('')}</div>`).join('')}
+        <div class="card prog-list">${sct.items.map((t) => (t.empty ? emptyRow(t.ex) : progRow(t))).join('')}</div>`).join('')}
       <p class="muted small">La flecha compara tu peso de ahora con el de hace unas 4 semanas. Toca un ejercicio para ver su evolución completa.</p>
-      ` : '<div class="empty">📈<p>Cuando registres entrenos, aquí verás cómo evoluciona cada ejercicio: si subes, si estás estancado y tus récords.</p></div>'}
+      ` : '<div class="empty">📈<p>Crea tus grupos de ejercicios en "Mi semana" y registra tus entrenos: aquí verás cómo evoluciona cada ejercicio, si subes, si estás estancado y tus récords.</p></div>'}
     </main>
     ${gymTabs('progress')}`;
 }
@@ -80,6 +81,14 @@ function trendBadge(t) {
     flat: '<span class="tr flat">= Sin cambios</span>',
     new: '<span class="tr flat">1ª sesión</span>'
   }[t.status];
+}
+
+function emptyRow(ex) {
+  const st = currentStatus(ex.id);
+  return `<a class="prog-row" href="#/gym/exercise/${ex.id}">
+    <div class="grow"><b>${esc(ex.name)}</b><div class="muted small">Sin entrenos todavía</div></div>
+    <div class="prog-right"><div class="prog-cur">${ex.type !== 'time' && st.current != null ? fmtKg(st.current) : '–'}</div>${st.current != null ? '<span class="muted small">peso actual</span>' : ''}</div>
+  </a>`;
 }
 
 function progRow(t) {
