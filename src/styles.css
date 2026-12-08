@@ -389,3 +389,6 @@ body.private .m-chart canvas { filter: blur(6px); }
 .big-step { grid-template-columns: 64px 1fr 64px; }
 .big-step button { height: 76px; font-size: 30px; }
 .big-step input { font-size: 34px; }
+.prof { gap: 8px; text-align: left; }
+.prof-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.prof-grid b { font-size: 24px; }

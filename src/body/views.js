@@ -1,5 +1,5 @@
 // Peso corporal y medidas
-import { get, put, remove, list } from '../store.js';
+import { get, put, remove, list, scopedId } from '../store.js';
 import { esc, header, num, toast, confirmDialog, fmtDate, modal, copyText } from '../ui.js';
 import { bodyAnalysis, bodyClaudePrompt } from './analysis.js';
 import { lineChart, destroyCharts } from '../charts.js';
@@ -11,6 +11,11 @@ const f1 = (n, d = 1) => (n == null ? '–' : Number(n).toLocaleString('es-ES', 
 const sgn = (n, d = 1) => (n == null ? '–' : `${n > 0 ? '+' : n < 0 ? '−' : '±'}${f1(Math.abs(n), d)}`);
 const inVal = (n) => (n == null ? '' : String(n).replace('.', ','));
 let range = 90;
+
+// Perfil (altura y edad), uno por usuario
+const PROFILE_FN = () => scopedId(4);
+export const bodyProfile = () => ({ height: null, birthYear: null, ...(get(PROFILE_FN()) || {}) });
+const saveProfile = (p) => { const { id, ...rest } = p; put('bodyprofile', { id: PROFILE_FN(), ...rest }); };
 
 export const weighIns = () => list('bodyweight').sort((a, b) => a.date.localeCompare(b.date));
 export const latestWeight = () => weighIns().at(-1) || null;
@@ -75,6 +80,7 @@ export function bodyView(root) {
         <div class="row between"><div><div class="muted small">Peso actual · ${S.daysSince === 0 ? 'hoy' : S.daysSince === 1 ? 'ayer' : `hace ${S.daysSince} días`}</div><div class="big-v">${f1(S.last.kg)} kg</div></div>
           <div class="right small"><div>7 días: <b>${sgn(S.d7)} kg</b></div><div>30 días: <b>${sgn(S.d30)} kg</b></div>${S.perWeek != null ? `<div class="muted">Ritmo ${sgn(S.perWeek, 2)} kg/sem</div>` : ''}</div></div>
       </section>` : ''}
+      ${profileCard(S)}
       <a class="btn primary full big" href="#/body/new">＋ Apuntar peso</a>
       ${S && S.daysSince >= 7 ? '<p class="muted small center">Hace más de una semana que no te pesas. Pesarte siempre en las mismas condiciones (por ejemplo, al levantarte) hace la gráfica más fiable.</p>' : ''}
 
@@ -109,6 +115,7 @@ export function bodyView(root) {
       <a class="btn ghost full" href="#/goals">🎯 Ponerme un objetivo de peso</a>
     </main>`;
   root.querySelectorAll('[data-range]').forEach((b) => (b.onclick = () => { range = Number(b.dataset.range); bodyView(root); }));
+  root.querySelector('[data-profile]')?.addEventListener('click', () => profileForm(() => bodyView(root)));
   root.querySelector('[data-claude]')?.addEventListener('click', () => {
     const text = bodyClaudePrompt(ws);
     modal(`<h2>Análisis con Claude</h2>
@@ -166,4 +173,43 @@ export function bodyForm(root, { id }) {
     toast('Peso guardado ✅'); location.hash = '#/body';
   };
   q('[data-del]')?.addEventListener('click', async () => { if (await confirmDialog('¿Borrar este registro?')) { remove(x.id); location.hash = '#/body'; } });
+}
+
+function profileCard(S) {
+  const p = bodyProfile();
+  if (!p.height) return `<button class="card tap list-card" data-profile><span class="ind-i">📐</span><div class="grow"><b>Añade tu altura</b><div class="muted small">Para calcular cintura/altura e IMC</div></div><span class="chev">›</span></button>`;
+  const h = p.height / 100;
+  const kg = S?.last.kg;
+  const bmi = kg ? kg / (h * h) : null;
+  const waist = [...weighIns()].reverse().find((x) => x.waist)?.waist;
+  const whtr = waist ? waist / p.height : null;
+  const age = p.birthYear ? new Date().getFullYear() - p.birthYear : null;
+  const whtrTxt = whtr == null ? '' : whtr < 0.4 ? 'muy bajo' : whtr < 0.5 ? 'saludable' : whtr < 0.6 ? 'algo elevado' : 'elevado';
+  return `<button class="card tap prof" data-profile>
+    <div class="row between"><span class="muted small">📐 ${String(p.height).replace('.', ',')} cm${age ? ` · ${age} años` : ''}</span><span class="muted small">editar ›</span></div>
+    <div class="prof-grid">
+      <div><div class="muted small">Cintura / altura</div><b class="${whtr != null && whtr >= 0.5 ? 'warn-c' : 'up-c'}">${whtr != null ? f1(whtr, 2) : '–'}</b><div class="muted small">${whtr != null ? whtrTxt + ' (ideal < 0,5)' : 'apunta tu cintura'}</div></div>
+      <div><div class="muted small">IMC</div><b>${bmi ? f1(bmi) : '–'}</b><div class="muted small">orientativo*</div></div>
+    </div>
+    <div class="muted small">*El IMC no distingue músculo de grasa: si entrenas fuerza puede salir alto sin tener exceso de grasa. La relación cintura/altura es más fiable para ti.</div>
+  </button>`;
+}
+
+function profileForm(done) {
+  const p = bodyProfile();
+  modal(`<h2>Tu perfil</h2>
+    <div class="row gap">
+      <label class="mini">Altura (cm)<input class="input" inputmode="decimal" data-h value="${inVal(p.height)}" placeholder="Ej: 178" /></label>
+      <label class="mini">Año de nacimiento (opcional)<input class="input" inputmode="numeric" data-y value="${p.birthYear ?? ''}" placeholder="Ej: 2001" /></label>
+    </div>
+    <div class="row gap end"><button class="btn ghost" data-c>Cancelar</button><button class="btn primary" data-s>Guardar</button></div>`,
+  (el, close) => {
+    el.querySelector('[data-c]').onclick = close;
+    el.querySelector('[data-s]').onclick = () => {
+      const h = num(el.querySelector('[data-h]').value), y = num(el.querySelector('[data-y]').value);
+      if (!h || h < 100 || h > 250) return toast('Pon tu altura en cm');
+      saveProfile({ ...p, height: h, birthYear: y && y > 1900 && y < 2030 ? Math.round(y) : null });
+      close(); done();
+    };
+  });
 }

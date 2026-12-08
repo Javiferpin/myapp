@@ -2,6 +2,7 @@
 import { get } from '../store.js';
 import { finishedWorkouts, exerciseHistory, weeklySummary } from '../gym/stats.js';
 import { fmtDate } from '../ui.js';
+import { bodyProfile } from './views.js';
 
 const DAY = 86400000;
 const f1 = (n, d = 1) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: d });
@@ -75,6 +76,15 @@ export function bodyAnalysis(ws) {
   else if (flat && st) items.push({ icon: '➡️', tone: 'info', title: 'Todo estable', text: 'Peso y fuerza se mantienen. Si buscas progresar, toca subir cargas poco a poco.' });
   else if (!st) items.push({ icon: '🏋️', tone: 'info', title: 'Falta la parte de fuerza', text: 'Termina algunos entrenos con pesos apuntados y podré decirte si los cambios de peso son músculo o grasa.' });
 
+  // Cintura / altura
+  const pr = bodyProfile();
+  const lastWaist = waists.at(-1)?.waist;
+  if (pr.height && lastWaist) {
+    const r = lastWaist / pr.height;
+    if (r >= 0.5) items.push({ icon: '📏', tone: 'warn', title: `Cintura/altura ${f1(r, 2)}`, text: 'Está por encima de 0,5, el umbral que se suele usar como referencia de grasa abdominal saludable. Merece la pena vigilar que la cintura no siga subiendo.' });
+    else items.push({ icon: '📏', tone: 'good', title: `Cintura/altura ${f1(r, 2)}`, text: 'Por debajo de 0,5: dentro de lo que se considera saludable.' });
+  }
+
   // Ritmo
   if (pctWeek < -1) items.push({ icon: '🐢', tone: 'warn', title: 'Ritmo de bajada rápido', text: `Bajas un ${f1(Math.abs(pctWeek))} % de tu peso por semana. Se suele recomendar no pasar del 0,5-1 % semanal para no perder músculo.` });
   if (pctWeek > 0.5) items.push({ icon: '🐢', tone: 'warn', title: 'Ritmo de subida rápido', text: `Subes un ${f1(pctWeek)} % de tu peso por semana. Para ganar músculo sin mucha grasa se suele recomendar en torno al 0,25-0,5 % semanal.` });
@@ -90,6 +100,8 @@ export function bodyAnalysis(ws) {
 export function bodyClaudePrompt(ws) {
   const L = [];
   L.push('Eres mi entrenador personal y nutricionista deportivo. Analiza mi evolución de peso corporal, medidas y fuerza en el gimnasio. Dime si estoy ganando músculo, grasa o perdiendo, si el ritmo es adecuado y qué debería ajustar (entreno, cargas, descanso, alimentación en líneas generales).');
+  const pr = bodyProfile();
+  if (pr.height || pr.birthYear) L.push('', `Perfil: ${pr.height ? `${pr.height} cm` : ''}${pr.birthYear ? ` · ${new Date().getFullYear() - pr.birthYear} años` : ''} · entreno fuerza en gimnasio y salgo a correr`);
   L.push('', '## Pesajes');
   ws.slice(-20).forEach((x) => L.push(`- ${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}: ${f1(x.kg)} kg${['waist', 'chest', 'arm', 'thigh'].some((k) => x[k]) ? ` · medidas (cm): ${[['waist', 'cintura'], ['chest', 'pecho'], ['arm', 'brazo'], ['thigh', 'muslo']].filter(([k]) => x[k]).map(([k, l]) => `${l} ${f1(x[k])}`).join(', ')}` : ''}`));
   const st = strengthChange(8);
