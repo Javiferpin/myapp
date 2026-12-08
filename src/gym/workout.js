@@ -3,6 +3,7 @@ import { get, put, remove } from '../store.js';
 import { plural, esc, header, num, confirmDialog, modal, toast, fmtDate, fmtDuration, fmtKg } from '../ui.js';
 import { lastPerformance, recommend, increment, setsSummary, exerciseHistory, doneSets, workoutVolume } from './stats.js';
 import { pickExercise } from './picker.js';
+import { notifyCompletions } from '../goals/views.js';
 import { buildEntry, routines, workoutGroups, entriesFromGroups } from './home.js';
 
 let tick = null;
@@ -232,6 +233,7 @@ function finishModal(w, onDone) {
 
 // ---------- Resumen de un entreno terminado ----------
 export function sessionView(root, { id }) {
+  notifyCompletions();
   const w = get(id);
   if (!w) { location.hash = '#/gym/history'; return; }
   const { volume, sets } = workoutVolume(w);

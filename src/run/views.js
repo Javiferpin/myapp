@@ -4,6 +4,7 @@ import { esc, header, num, fmtDate, confirmDialog, modal, toast, copyText } from
 import { lineChart, barChart, destroyCharts } from '../charts.js';
 import { RUN_TYPES, typeInfo, runs, shoes, pace, fmtPace, fmtDur, fmtKm, shoeKm, weeklyKm, monthlyKm, bestMarks, longestRun } from './stats.js';
 import { runInsights, runClaudeSummary } from './coach.js';
+import { notifyCompletions } from '../goals/views.js';
 
 const FEEL = ['😫', '😕', '😐', '🙂', '💪'];
 
@@ -24,6 +25,7 @@ const runRow = (r) => {
 
 // ---------- INICIO ----------
 export function runHome(root) {
+  notifyCompletions();
   const rs = runs();
   const w = weeklyKm(1)[0];
   const m = monthlyKm(1)[0];

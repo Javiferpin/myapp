@@ -7,10 +7,19 @@ import { runInsights } from '../run/coach.js';
 import { finishedWorkouts, weeklySummary, workoutVolume } from '../gym/stats.js';
 import { weeklyKm, fmtKm, fmtDur, fmtPace, pace, typeInfo } from '../run/stats.js';
 import { startWorkout, routines, workoutGroups, entriesFromGroups } from '../gym/home.js';
+import { levelCard, notifyCompletions } from '../goals/views.js';
+import { goals, proposals } from '../goals/engine.js';
 
 let calMonth = null; // { y, m }
 
+function activeGoalsTxt() {
+  const a = goals().filter((g) => !g.completedAt).length;
+  const p = proposals().length;
+  return a ? `${a} ${a === 1 ? 'reto activo' : 'retos activos'}` : p ? `${p} retos propuestos` : 'Retos, logros y carreras';
+}
+
 export function trainHub(root) {
+  notifyCompletions();
   const now = new Date();
   if (!calMonth) calMonth = { y: now.getFullYear(), m: now.getMonth() };
   const gw = weeklySummary(1)[0];
@@ -21,6 +30,7 @@ export function trainHub(root) {
     ${header('Entrenamiento', { back: '#/' })}
     <main class="page">
       ${todayCard()}
+      ${levelCard(true)}
       <div class="stats-row">
         <div class="stat"><div class="stat-v">${gw.sessions}</div><div class="stat-l">gimnasio esta semana</div></div>
         <div class="stat"><div class="stat-v">${Number(rw.km).toLocaleString('es-ES', { maximumFractionDigits: 1 })}</div><div class="stat-l">km esta semana</div></div>
@@ -31,7 +41,7 @@ export function trainHub(root) {
       <div class="modules">
         <a class="module" href="#/gym" style="--c:#4ade80"><span class="module-i">🏋️</span><b>Gimnasio</b><span class="muted small">Tu semana, días y progreso</span></a>
         <a class="module" href="#/run" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b><span class="muted small">Salidas, marcas y zapatillas</span></a>
-        <div class="module soon" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">Próximamente</span></div>
+        <a class="module" href="#/goals" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">${activeGoalsTxt()}</span></a>
       </div>
       ${tips.length ? `<h2 class="section">Tu entrenador dice</h2><div class="card">${tips.map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span>${esc(t.text)}</span></div>`).join('')}</div>` : ''}
     </main>`;

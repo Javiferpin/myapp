@@ -286,3 +286,22 @@ em.g { background: var(--accent); } em.r { background: var(--blue); } em.p { bac
 .grp-ex-row { display: grid; grid-template-columns: 1fr auto 22px; gap: 8px; font-size: 13px; color: var(--muted); align-items: center; }
 .grp-ex-row b { color: var(--text); font-weight: 700; } .grp-ex-row .clip { max-width: none; }
 .grp-rec { text-align: center; }
+/* Objetivos */
+.level { gap: 10px; color: var(--text); background: linear-gradient(135deg, #2a2108, var(--bg2) 60%); border-color: #4a3a10; }
+.lvl-badge { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; font-weight: 900; color: #1a1200; background: linear-gradient(135deg, #fde68a, #f59e0b); }
+.progress.xp div { background: linear-gradient(90deg, #f59e0b, #fde68a); }
+.level.compact { padding: 12px 14px; }
+.xp-parts { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: center; }
+.xp-parts b { color: var(--text); }
+.xp-pill { font-size: 12px; font-weight: 800; color: #fde68a; background: #3a2c0a; padding: 3px 8px; border-radius: 99px; white-space: nowrap; }
+.prop { gap: 8px; border-style: dashed; border-color: #3a4558; }
+.goal { gap: 8px; text-align: left; }
+.done-goal { opacity: .75; }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 8px; }
+.ach { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 10px 6px; text-align: center; display: flex; flex-direction: column; gap: 3px; align-items: center; opacity: .45; filter: grayscale(1); }
+.ach.on { opacity: 1; filter: none; border-color: #5c4610; background: linear-gradient(160deg, #2a2108, var(--bg2)); }
+.ach-i { font-size: 28px; } .ach b { font-size: 12px; } .ach span { font-size: 10px; color: var(--muted); line-height: 1.2; }
+.progress.sm { height: 4px; width: 100%; margin-top: 2px; }
+.race { gap: 6px; text-align: left; }
+.countdown { font-weight: 800; color: var(--blue); }
+.race-nums { flex-wrap: wrap; gap: 4px 14px; color: var(--muted); } .race-nums b { color: var(--text); }

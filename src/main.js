@@ -6,6 +6,8 @@ import { esc, header, toast, download, fmtDate, confirmDialog } from './ui.js';
 import { SEED_EXERCISES } from './gym/seed.js';
 import { gymHome, routineEdit, exercisesView } from './gym/home.js';
 import { trainHub, dayView } from './train/hub.js';
+import { goalsView } from './goals/views.js';
+import { xpInfo } from './goals/engine.js';
 import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
@@ -27,6 +29,7 @@ const routes = [
   [/^#\/gym$/, gymHome, true],
   [/^#\/gym\/routines$/, () => { location.hash = '#/gym'; }, false],
   [/^#\/train$/, trainHub, true],
+  [/^#\/goals$/, goalsView, true],
   [/^#\/train\/day\/(?<key>\d{4}-\d{2}-\d{2})$/, dayView, true],
   [/^#\/gym\/routine\/(?<id>[\w-]+)$/, routineEdit, false],
   [/^#\/gym\/exercises$/, exercisesView, true],
@@ -98,7 +101,7 @@ function homeView(root) {
         <a class="module wide" href="#/train" style="--c:#4ade80">
           <span class="module-i">🏋️</span><b>Entrenamiento</b>
           <span class="muted small">${trainSubtitle(act)}</span>
-          <span class="module-sub">Gimnasio · Correr · Objetivos</span>
+          <span class="module-sub">Gimnasio · Correr · Objetivos · Nivel ${xpInfo().level} ${xpInfo().name}</span>
         </a>
         <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más secciones</b><span class="muted small">Las iremos añadiendo</span></div>
       </div>
