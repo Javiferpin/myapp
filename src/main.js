@@ -6,6 +6,7 @@ import { esc, header, toast, download, fmtDate, confirmDialog } from './ui.js';
 import { SEED_EXERCISES } from './gym/seed.js';
 import { gymHome, routineEdit, exercisesView } from './gym/home.js';
 import { trainHub, dayView } from './train/hub.js';
+import { importView } from './gym/share.js';
 import { goalsView } from './goals/views.js';
 import { xpInfo } from './goals/engine.js';
 import { moneyHome, moneySettings, updateView, moneyTileText, applyPrivacy } from './money/views.js';
@@ -31,6 +32,7 @@ const routes = [
   [/^#\/gym$/, gymHome, true],
   [/^#\/gym\/routines$/, () => { location.hash = '#/gym'; }, false],
   [/^#\/train$/, trainHub, true],
+  [/^#\/gym\/import(?:\/(?<code>[\w-]+))?$/, importView, false],
   [/^#\/goals$/, goalsView, true],
   [/^#\/money$/, moneyHome, true],
   [/^#\/money\/settings$/, moneySettings, false],

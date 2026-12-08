@@ -3,6 +3,7 @@ import { list, get, put, remove } from '../store.js';
 import { plural, esc, header, fmtDate, fmtDuration, fmtKg, confirmDialog, toast, num, copyText, modal } from '../ui.js';
 import { activeWorkout, finishedWorkouts, exercises, exerciseName, recommend, lastPerformance, records, weekStart, currentStatus, setsSummary } from './stats.js';
 import { getPlan, savePlan, WEEKDAYS, wd, todayKey } from '../train/plan.js';
+import { shareModal } from './share.js';
 import { insights, claudeSummary } from './coach.js';
 import { pickExercise, exerciseForm } from './picker.js';
 import { GROUPS } from './seed.js';
@@ -101,6 +102,10 @@ export function gymHome(root) {
         <button class="btn primary grow" data-new>＋ Nuevo grupo</button>
         <button class="btn ghost" data-free>Entreno libre</button>
       </div>
+      <div class="row gap">
+        ${rs.length ? '<button class="btn ghost sm grow" data-share>🔗 Compartir mis grupos</button>' : ''}
+        <a class="btn ghost sm grow center" href="#/gym/import">📥 Importar grupos</a>
+      </div>
 
       <h2 class="section">Tu entrenador dice</h2>
       <div class="card">${tips.slice(0, 5).map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span>${esc(t.text)}</span></div>`).join('')}</div>
@@ -115,6 +120,7 @@ export function gymHome(root) {
     location.hash = `#/gym/routine/${id}`;
   };
   root.querySelector('[data-free]').onclick = () => startWorkout(null);
+  root.querySelector('[data-share]')?.addEventListener('click', () => shareModal());
   root.querySelector('[data-claude]').onclick = () => claudeModal();
 }
 
