@@ -1,25 +1,59 @@
 // Entreno en curso: registrar series, temporizador de descanso, terminar
 import { get, put, remove } from '../store.js';
 import { esc, header, num, confirmDialog, modal, toast, fmtDate, fmtDuration, fmtKg } from '../ui.js';
-import { lastPerformance, suggestion, setsSummary, exerciseHistory, doneSets, workoutVolume } from './stats.js';
+import { lastPerformance, recommend, increment, setsSummary, exerciseHistory, doneSets, workoutVolume } from './stats.js';
 import { pickExercise } from './picker.js';
 import { buildEntry } from './home.js';
 
 let tick = null;
 
-export function workoutView(root, { id }) {
+const fmtN = (n) => (n == null ? '–' : Number(n).toLocaleString('es-ES', { maximumFractionDigits: 2 }));
+const inVal = (n) => (n == null ? '' : String(n).replace('.', ','));
+
+export function workoutView(root, { id, ei }) {
   const w = get(id);
   if (!w) { location.hash = '#/gym'; return; }
   if (w.endedAt) { location.hash = `#/gym/session/${id}`; return; }
+  let focus = ei != null && ei !== '' ? Math.min(+ei, w.entries.length - 1) : null;
+  if (focus != null && focus < 0) focus = null;
   let saveT = null; let dirty = false;
   const save = (now = false) => { clearTimeout(saveT); if (now) { dirty = false; put('workout', w); } else { dirty = true; saveT = setTimeout(() => { dirty = false; put('workout', w); }, 400); } };
+  const go = (i) => { focus = i; history.replaceState(null, '', `#/gym/workout/${w.id}${i == null ? '' : '/' + i}`); draw(true); };
 
-  const draw = () => {
+  const draw = (top = false) => {
     const y = window.scrollY;
-    root.innerHTML = `
-      ${header(w.name, { back: '#/gym', right: `<span class="timer-pill" data-elapsed></span>` })}
+    root.innerHTML = focus == null ? overview() : focusView(focus);
+    window.scrollTo(0, top ? 0 : y);
+    focus == null ? bindOverview() : bindFocus(focus);
+    updateElapsed();
+  };
+
+  const totals = () => {
+    let done = 0, total = 0;
+    w.entries.forEach((e) => e.sets.forEach((s) => { total++; if (s.done) done++; }));
+    return { done, total };
+  };
+
+  // ---------- LISTA ----------
+  const overview = () => {
+    const { done, total } = totals();
+    return `
+      ${header(w.name, { back: '#/gym', right: w.past ? `<span class="timer-pill">${fmtDate(w.startedAt, { day: 'numeric', month: 'short' })}</span>` : '<span class="timer-pill" data-elapsed></span>' })}
       <main class="page workout">
-        ${w.entries.map((e, ei) => entryCard(e, ei, w.id)).join('') || `<div class="empty">🏋️<p>Añade tu primer ejercicio</p></div>`}
+        <div class="progress"><div style="width:${total ? (done / total) * 100 : 0}%"></div></div>
+        <p class="muted small">${done} de ${total} series hechas${w.past ? ' · apuntando un día pasado' : ''}</p>
+        ${w.entries.map((e, i) => {
+          const ex = get(e.exerciseId);
+          const rec = recommend(e.exerciseId, e.targetReps, w.id);
+          const d = e.sets.filter((s) => s.done);
+          const complete = e.sets.length && d.length === e.sets.length;
+          return `<button class="card tap ex-card ${complete ? 'complete' : ''}" data-open="${i}">
+            <div class="ex-num">${complete ? '✓' : i + 1}</div>
+            <div class="grow">
+              <b>${esc(ex?.name || 'Ejercicio')}</b>
+              <div class="muted small">${d.length}/${e.sets.length} series${d.length ? ' · ' + esc(setsSummary(d, ex?.type)) : ''}</div>
+              ${!complete && rec ? `<div class="rec-mini ${rec.kind}">${rec.icon} ${esc(rec.title)}</div>` : ''}
+            </div><span class="chev">›</span></button>`; }).join('') || '<div class="empty">🏋️<p>Añade tu primer ejercicio</p></div>'}
         <button class="btn ghost full" data-add-ex>＋ Añadir ejercicio</button>
         <label class="label">Notas del entreno<textarea class="input" rows="2" data-notes placeholder="Cómo te has sentido, molestias…">${esc(w.notes || '')}</textarea></label>
         <div class="row gap mt">
@@ -27,69 +61,14 @@ export function workoutView(root, { id }) {
           <button class="btn primary grow" data-finish>✓ Terminar entreno</button>
         </div>
       </main>`;
-    window.scrollTo(0, y);
-    bind();
-    updateElapsed();
   };
 
-  const updateElapsed = () => {
-    const el = root.querySelector('[data-elapsed]');
-    if (el) { const s = Math.floor((Date.now() - new Date(w.startedAt)) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
-  };
-  clearInterval(tick); tick = setInterval(updateElapsed, 1000);
-
-  const bind = () => {
-    root.querySelectorAll('[data-set]').forEach((inp) => {
-      inp.oninput = () => {
-        const [ei, si, f] = inp.dataset.set.split(':');
-        const set = w.entries[ei].sets[si];
-        const v = num(inp.value);
-        const old = set[f];
-        set[f] = v;
-        // Al cambiar el peso, propaga a las series siguientes pendientes que tenían el mismo peso
-        if (f === 'weight') {
-          w.entries[ei].sets.forEach((s, j) => {
-            if (j > si && !s.done && (s.weight === old || s.weight == null)) {
-              s.weight = v;
-              const other = root.querySelector(`[data-set="${ei}:${j}:weight"]`);
-              if (other) other.value = v ?? '';
-            }
-          });
-        }
-        save();
-      };
-    });
-    root.querySelectorAll('[data-check]').forEach((b) => (b.onclick = () => {
-      const [ei, si] = b.dataset.check.split(':').map(Number);
-      const e = w.entries[ei]; const set = e.sets[si];
-      const ex = get(e.exerciseId);
-      if (!set.done) {
-        // Si no has escrito reps, usa el objetivo o lo de la última vez
-        if (ex?.type === 'time') { if (!set.secs) set.secs = e.targetReps || set.prevReps || null; }
-        else if (!set.reps) set.reps = e.targetReps || set.prevReps || null;
-        if (ex?.type === 'time' ? !set.secs : !set.reps) { toast('Escribe las repeticiones primero'); return; }
-        set.done = true;
-        startRest(e.rest || 90);
-      } else set.done = false;
-      save(true); draw();
-    }));
-    root.querySelectorAll('[data-add-set]').forEach((b) => (b.onclick = () => {
-      const e = w.entries[+b.dataset.addSet]; const prev = e.sets.at(-1);
-      e.sets.push({ weight: prev?.weight ?? null, reps: null, secs: null, done: false, prevReps: null }); save(true); draw();
-    }));
-    root.querySelectorAll('[data-del-set]').forEach((b) => (b.onclick = () => {
-      const [ei, si] = b.dataset.delSet.split(':').map(Number); w.entries[ei].sets.splice(si, 1); save(true); draw();
-    }));
-    root.querySelectorAll('[data-del-ex]').forEach((b) => (b.onclick = async () => {
-      const ei = +b.dataset.delEx;
-      if (await confirmDialog('¿Quitar este ejercicio del entreno?', 'Quitar')) { w.entries.splice(ei, 1); save(true); draw(); }
-    }));
-    root.querySelectorAll('[data-note]').forEach((inp) => (inp.oninput = () => { w.entries[+inp.dataset.note].note = inp.value; save(); }));
-    root.querySelectorAll('[data-rest]').forEach((inp) => (inp.onchange = () => { w.entries[+inp.dataset.rest].rest = Math.round(num(inp.value) || 90); save(); }));
+  const bindOverview = () => {
+    root.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => go(+b.dataset.open)));
     root.querySelector('[data-notes]').oninput = (e) => { w.notes = e.target.value; save(); };
     root.querySelector('[data-add-ex]').onclick = async () => {
       const exId = await pickExercise();
-      if (exId) { w.entries.push(buildEntry(exId, { sets: 3 })); save(true); draw(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight), 50); }
+      if (exId) { w.entries.push(buildEntry(exId, { sets: 3 })); save(true); go(w.entries.length - 1); }
     };
     root.querySelector('[data-discard]').onclick = async () => {
       if (await confirmDialog('¿Descartar este entreno? No se guardará nada.', 'Descartar')) { clearTimeout(saveT); dirty = false; stopRest(); remove(w.id); location.hash = '#/gym'; }
@@ -97,62 +76,137 @@ export function workoutView(root, { id }) {
     root.querySelector('[data-finish]').onclick = () => finishModal(w, () => { stopRest(); location.hash = `#/gym/session/${w.id}`; });
   };
 
-  draw();
+  // ---------- UN EJERCICIO ----------
+  const focusView = (i) => {
+    const e = w.entries[i];
+    const ex = get(e.exerciseId);
+    const isTime = ex?.type === 'time';
+    const rec = recommend(e.exerciseId, e.targetReps, w.id);
+    const last = lastPerformance(e.exerciseId, w.id);
+    const allDone = e.sets.length && e.sets.every((s) => s.done);
+    const isLast = i === w.entries.length - 1;
+    const firstPending = e.sets.findIndex((s) => !s.done);
+    return `
+      ${header(`${i + 1} / ${w.entries.length}`, { back: '#', right: w.past ? '' : '<span class="timer-pill" data-elapsed></span>' })}
+      <main class="page workout">
+        <div>
+          <a class="ex-title" href="#/gym/exercise/${e.exerciseId}">${esc(ex?.name || 'Ejercicio')}</a>
+          <div class="muted small">${esc(ex?.group || '')}${ex?.notes ? ' · 📝 ' + esc(ex.notes) : ''}</div>
+        </div>
+        ${rec ? `<div class="rec ${rec.kind}">
+          <div class="rec-t">${rec.icon} ${esc(rec.title)}</div>
+          <div class="small">${esc(rec.detail)}</div>
+          ${rec.alt ? `<button class="btn sm ghost mt" data-swap="${rec.alt.id}">🔄 Cambiar hoy por ${esc(rec.alt.name)}</button>` : ''}
+        </div>` : ''}
+        ${last ? `<div class="muted small">Última vez (${fmtDate(last.date, { day: 'numeric', month: 'short' })}): ${esc(setsSummary(last.sets, ex?.type))}</div>` : ''}
+        <div class="sets2">
+          ${e.sets.map((s, si) => s.done ? `
+            <button class="set-done" data-undo="${si}"><span>✓ Serie ${si + 1}</span><b>${isTime ? `${s.secs} s` : `${s.weight ? fmtN(s.weight) + ' kg × ' : ''}${s.reps} reps`}</b><span class="muted small">editar</span></button>` : `
+            <div class="set-card ${si === firstPending ? 'current' : ''}">
+              <div class="row between"><b>Serie ${si + 1}</b>${s.prev ? `<span class="muted small">anterior: ${isTime ? (s.prev.s || '–') + ' s' : (s.prev.w ? fmtN(s.prev.w) + ' × ' : '') + (s.prev.r ?? '–')}</span>` : ''}<div class="row gap">${si !== firstPending ? `<button class="mini-check" data-done="${si}" aria-label="Hecha">✓</button>` : ''}<button class="icon-btn sm" data-del-set="${si}" aria-label="Borrar serie">✕</button></div></div>
+              <div class="steppers">
+                ${isTime ? '' : `<div class="stepper"><button data-step="${si}:weight:-1">−</button><label><input inputmode="decimal" data-val="${si}:weight" value="${inVal(s.weight)}" placeholder="0" /><small>kg</small></label><button data-step="${si}:weight:1">+</button></div>`}
+                <div class="stepper"><button data-step="${si}:${isTime ? 'secs' : 'reps'}:-1">−</button><label><input inputmode="numeric" data-val="${si}:${isTime ? 'secs' : 'reps'}" value="${(isTime ? s.secs : s.reps) ?? ''}" placeholder="0" /><small>${isTime ? 'seg' : 'reps'}</small></label><button data-step="${si}:${isTime ? 'secs' : 'reps'}:1">+</button></div>
+              </div>
+              ${si === firstPending ? `<button class="btn primary full done-btn" data-done="${si}">✓ Serie hecha</button>` : ''}
+            </div>`).join('')}
+        </div>
+        <div class="row between">
+          <button class="btn ghost sm" data-add-set>＋ Añadir serie</button>
+          <label class="muted small rest-l">Descanso <input class="input tiny" inputmode="numeric" data-rest value="${e.rest || 90}" />s</label>
+        </div>
+        <input class="input note" data-note placeholder="Nota del ejercicio…" value="${esc(e.note || '')}" />
+        <div class="row gap mt nav-ex">
+          <button class="btn ghost" data-prev ${i === 0 ? 'disabled' : ''}>‹ Anterior</button>
+          ${isLast ? `<button class="btn ${allDone ? 'primary' : 'ghost'} grow" data-list>${allDone ? '✓ Ver resumen y terminar' : 'Ver lista'}</button>`
+            : `<button class="btn ${allDone ? 'primary' : 'ghost'} grow" data-next>Siguiente: ${esc(get(w.entries[i + 1].exerciseId)?.name || '')} ›</button>`}
+        </div>
+        <button class="btn danger sm" data-del-ex>Quitar este ejercicio del entreno</button>
+      </main>`;
+  };
+
+  const bindFocus = (i) => {
+    const e = w.entries[i];
+    const ex = get(e.exerciseId);
+    const inc = increment(e.exerciseId); const wStep = inc > 2.5 ? 2.5 : inc;
+    root.querySelector('.topbar a.icon-btn').onclick = (ev) => { ev.preventDefault(); go(null); };
+    root.querySelectorAll('[data-val]').forEach((inp) => (inp.oninput = () => {
+      const [si, f] = inp.dataset.val.split(':');
+      const old = e.sets[si][f];
+      e.sets[si][f] = num(inp.value);
+      if (f === 'weight') propagate(e, +si, old);
+      save();
+    }));
+    root.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
+      const [si, f, dir] = b.dataset.step.split(':');
+      const set = e.sets[si];
+      const step = f === 'weight' ? wStep : f === 'secs' ? 5 : 1;
+      const old = set[f];
+      set[f] = Math.max(0, Math.round(((old || 0) + step * +dir) * 100) / 100);
+      if (f === 'weight') propagate(e, +si, old);
+      save(); draw();
+    }));
+    root.querySelectorAll('[data-done]').forEach((b) => (b.onclick = () => {
+      const set = e.sets[+b.dataset.done];
+      if (ex?.type === 'time' ? !set.secs : !set.reps) { toast('Pon las repeticiones'); return; }
+      set.done = true;
+      const allDone = e.sets.every((s) => s.done);
+      if (!w.past && !allDone) startRest(e.rest || 90);
+      if (allDone) { toast(i < w.entries.length - 1 ? '¡Ejercicio completado! 💪' : '¡Último ejercicio hecho! 🎉'); if (!w.past) startRest(e.rest || 90); }
+      save(true); draw();
+    }));
+    root.querySelectorAll('[data-undo]').forEach((b) => (b.onclick = () => { e.sets[+b.dataset.undo].done = false; save(true); draw(); }));
+    root.querySelectorAll('[data-del-set]').forEach((b) => (b.onclick = () => { e.sets.splice(+b.dataset.delSet, 1); save(true); draw(); }));
+    root.querySelector('[data-add-set]').onclick = () => {
+      const prev = e.sets.at(-1);
+      e.sets.push({ weight: prev?.weight ?? null, reps: prev?.reps ?? null, secs: prev?.secs ?? null, done: false, prev: null }); save(true); draw();
+    };
+    root.querySelector('[data-rest]').onchange = (ev) => { e.rest = Math.round(num(ev.target.value) || 90); save(); };
+    root.querySelector('[data-note]').oninput = (ev) => { e.note = ev.target.value; save(); };
+    root.querySelector('[data-prev]').onclick = () => go(i - 1);
+    root.querySelector('[data-next]')?.addEventListener('click', () => go(i + 1));
+    root.querySelector('[data-list]')?.addEventListener('click', () => go(null));
+    root.querySelector('[data-swap]')?.addEventListener('click', (ev) => {
+      const altId = ev.currentTarget.dataset.swap;
+      const fresh = buildEntry(altId, { sets: e.sets.length, reps: e.targetReps, rest: e.rest });
+      w.entries[i] = fresh; save(true); draw(); toast('Ejercicio cambiado para hoy');
+    });
+    root.querySelector('[data-del-ex]').onclick = async () => {
+      if (await confirmDialog('¿Quitar este ejercicio del entreno?', 'Quitar')) { w.entries.splice(i, 1); save(true); go(null); }
+    };
+  };
+
+  /** Al cambiar el peso de una serie, lo copia a las siguientes pendientes que tenían el mismo */
+  function propagate(e, si, old) {
+    e.sets.forEach((s, j) => { if (j > si && !s.done && (s.weight === old || s.weight == null)) s.weight = e.sets[si].weight; });
+  }
+
+  const updateElapsed = () => {
+    const el = root.querySelector('[data-elapsed]');
+    if (el) { const s = Math.floor((Date.now() - new Date(w.startedAt)) / 1000); el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+  };
+  clearInterval(tick); tick = setInterval(updateElapsed, 1000);
+
+  draw(true);
   return () => { clearInterval(tick); clearTimeout(saveT); if (dirty && get(w.id)) put('workout', w); };
 }
 
-function entryCard(e, ei, workoutId) {
-  const ex = get(e.exerciseId);
-  const isTime = ex?.type === 'time';
-  const last = lastPerformance(e.exerciseId, workoutId);
-  const sug = suggestion(e.exerciseId, e.targetReps, workoutId);
-  const allDone = e.sets.length && e.sets.every((s) => s.done);
-  return `
-  <section class="card entry ${allDone ? 'complete' : ''}">
-    <div class="row between">
-      <a class="entry-title" href="#/gym/exercise/${e.exerciseId}">${esc(ex?.name || 'Ejercicio')}</a>
-      <button class="icon-btn sm danger" data-del-ex="${ei}" aria-label="Quitar">✕</button>
-    </div>
-    ${last ? `<div class="muted small">Última vez (${fmtDate(last.date, { day: 'numeric', month: 'short' })}): ${esc(setsSummary(last.sets, ex?.type))}</div>` : '<div class="muted small">Primera vez con este ejercicio 💪</div>'}
-    ${sug ? `<div class="sug ${sug.up ? 'up' : sug.stalled ? 'warn' : ''}">💡 ${esc(sug.text)}</div>` : ''}
-    ${ex?.notes ? `<div class="muted small">📝 ${esc(ex.notes)}</div>` : ''}
-    <div class="sets">
-      <div class="set-head"><span>Serie</span>${isTime ? '<span></span>' : '<span>Kg</span>'}<span>${isTime ? 'Seg' : 'Reps'}</span><span></span></div>
-      ${e.sets.map((s, si) => `
-        <div class="set-row ${s.done ? 'done' : ''}">
-          <button class="set-n" data-del-set="${ei}:${si}" title="Borrar serie">${si + 1}</button>
-          ${isTime ? '<span></span>' : `<input class="input set-in" inputmode="decimal" data-set="${ei}:${si}:weight" value="${s.weight ?? ''}" placeholder="–" />`}
-          <input class="input set-in" inputmode="numeric" data-set="${ei}:${si}:${isTime ? 'secs' : 'reps'}" value="${(isTime ? s.secs : s.reps) ?? ''}" placeholder="${e.targetReps || s.prevReps || ''}" />
-          <button class="check ${s.done ? 'on' : ''}" data-check="${ei}:${si}" aria-label="Hecha">✓</button>
-        </div>`).join('')}
-    </div>
-    <div class="row between entry-foot">
-      <button class="btn ghost sm" data-add-set="${ei}">＋ Serie</button>
-      <label class="muted small rest-l">Descanso <input class="input tiny" inputmode="numeric" data-rest="${ei}" value="${e.rest || 90}" />s</label>
-    </div>
-    <input class="input note" data-note="${ei}" placeholder="Nota del ejercicio…" value="${esc(e.note || '')}" />
-  </section>`;
-}
-
 function finishModal(w, onDone) {
-  const pending = w.entries.reduce((a, e) => a + e.sets.filter((s) => !s.done && (s.reps || s.secs)).length, 0);
+  const pending = w.entries.reduce((a, e) => a + e.sets.filter((s) => !s.done).length, 0);
   modal(`
     <h2>Terminar entreno</h2>
-    ${pending ? `<p class="muted small">Tienes ${pending} series con datos sin marcar: las daré por hechas.</p>` : ''}
+    ${pending ? `<p class="muted small">Quedan ${pending} series sin marcar como hechas: no se guardarán.</p>` : ''}
     <p>¿Qué tal te has sentido?</p>
     <div class="feel">${['😫', '😕', '😐', '🙂', '💪'].map((f, i) => `<button class="feel-b ${w.feeling === i + 1 ? 'on' : ''}" data-feel="${i + 1}">${f}</button>`).join('')}</div>
-    <div class="row gap end"><button class="btn ghost" data-cancel>Seguir entrenando</button><button class="btn primary" data-ok>Guardar entreno</button></div>`,
+    <div class="row gap end"><button class="btn ghost" data-cancel>Seguir</button><button class="btn primary" data-ok>Guardar entreno</button></div>`,
   (el, close) => {
     el.querySelectorAll('[data-feel]').forEach((b) => (b.onclick = () => { w.feeling = +b.dataset.feel; el.querySelectorAll('[data-feel]').forEach((x) => x.classList.toggle('on', x === b)); }));
     el.querySelector('[data-cancel]').onclick = close;
     el.querySelector('[data-ok]').onclick = () => {
-      w.entries.forEach((e) => {
-        e.sets.forEach((s) => { if (!s.done && (s.reps || s.secs)) s.done = true; });
-        e.sets = e.sets.filter((s) => s.done);
-      });
+      w.entries.forEach((e) => { e.sets = e.sets.filter((s) => s.done); });
       w.entries = w.entries.filter((e) => e.sets.length);
-      if (!w.entries.length) { toast('No hay ninguna serie hecha todavía'); return; }
-      w.endedAt = new Date().toISOString();
+      if (!w.entries.length) { toast('Marca al menos una serie como hecha'); return; }
+      w.endedAt = w.past ? new Date(new Date(w.startedAt).getTime() + 3600000).toISOString() : new Date().toISOString();
       put('workout', w);
       close(); onDone();
     };

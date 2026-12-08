@@ -4,7 +4,9 @@ import { supabase } from './supabase.js';
 import { subscribe, startAutoSync, sync, syncState, pendingCount, clearLocal, seed, allRaw } from './store.js';
 import { esc, header, toast, download, fmtDate, confirmDialog } from './ui.js';
 import { SEED_EXERCISES } from './gym/seed.js';
-import { gymHome, routinesView, routineEdit, exercisesView } from './gym/home.js';
+import { gymHome, routineEdit, exercisesView } from './gym/home.js';
+import { trainHub, dayView } from './train/hub.js';
+import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
 import { finishedWorkouts, activeWorkout, doneSets } from './gym/stats.js';
@@ -23,16 +25,18 @@ const routes = [
   [/^#?\/?$/, homeView, true],
   [/^#\/settings$/, settingsView, true],
   [/^#\/gym$/, gymHome, true],
-  [/^#\/gym\/routines$/, routinesView, true],
+  [/^#\/gym\/routines$/, () => { location.hash = '#/gym'; }, false],
+  [/^#\/train$/, trainHub, true],
+  [/^#\/train\/day\/(?<key>\d{4}-\d{2}-\d{2})$/, dayView, true],
   [/^#\/gym\/routine\/(?<id>[\w-]+)$/, routineEdit, false],
   [/^#\/gym\/exercises$/, exercisesView, true],
   [/^#\/gym\/exercise\/(?<id>[\w-]+)$/, exerciseView, true],
-  [/^#\/gym\/workout\/(?<id>[\w-]+)$/, workoutView, false],
+  [/^#\/gym\/workout\/(?<id>[\w-]+)(?:\/(?<ei>\d+))?$/, workoutView, false],
   [/^#\/gym\/session\/(?<id>[\w-]+)$/, sessionView, true],
   [/^#\/gym\/history$/, historyView, true],
   [/^#\/gym\/progress$/, progressView, true],
   [/^#\/run$/, runHome, true],
-  [/^#\/run\/new$/, runForm, false],
+  [/^#\/run\/new(?:\/(?<date>\d{4}-\d{2}-\d{2}))?$/, runForm, false],
   [/^#\/run\/edit\/(?<id>[\w-]+)$/, runForm, false],
   [/^#\/run\/history$/, runHistory, true],
   [/^#\/run\/progress$/, runProgress, true],
@@ -91,17 +95,22 @@ function homeView(root) {
       <p class="hello">${saludo} 👋</p>
       <p class="muted">${fmtDate(new Date().toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <div class="modules">
-        <a class="module" href="#/gym" style="--c:#4ade80">
-          <span class="module-i">🏋️</span><b>Entrenador</b>
-          <span class="muted small">${act ? '● Entreno en curso' : last ? 'Último: ' + fmtDate(last.startedAt, { weekday: 'short', day: 'numeric' }) : 'Gimnasio y progreso'}</span>
+        <a class="module wide" href="#/train" style="--c:#4ade80">
+          <span class="module-i">🏋️</span><b>Entrenamiento</b>
+          <span class="muted small">${trainSubtitle(act)}</span>
+          <span class="module-sub">Gimnasio · Correr · Objetivos</span>
         </a>
-        <a class="module" href="#/run" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b>
-          <span class="muted small">${lastRun ? 'Última: ' + Number(lastRun.distanceKm).toLocaleString('es-ES') + ' km · ' + fmtDate(lastRun.date, { weekday: 'short', day: 'numeric' }) : 'Registra tus salidas'}</span></a>
-        <div class="module soon" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">Próximamente</span></div>
-        <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más módulos</b><span class="muted small">Los iremos añadiendo</span></div>
+        <div class="module soon add" style="--c:#a78bfa"><span class="module-i">＋</span><b>Más secciones</b><span class="muted small">Las iremos añadiendo</span></div>
       </div>
     </main>`;
   updateSyncDot();
+}
+
+function trainSubtitle(act) {
+  if (act) return '● Entreno en curso';
+  const planned = plannedFor(new Date());
+  if (planned.length) return 'Hoy: ' + planned.map((it) => (it.type === 'gym' ? get(it.routineId)?.name : 'Correr')).join(' + ');
+  return 'Hoy: descanso';
 }
 
 // ---------- Ajustes ----------

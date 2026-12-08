@@ -1,74 +1,127 @@
 // Pantallas principales del gimnasio: inicio, rutinas, ejercicios
 import { list, get, put, remove } from '../store.js';
 import { esc, header, fmtDate, fmtDuration, confirmDialog, toast, num, copyText, modal } from '../ui.js';
-import { activeWorkout, finishedWorkouts, exercises, exerciseName, suggestion, lastPerformance, weeklySummary, records } from './stats.js';
+import { activeWorkout, finishedWorkouts, exercises, exerciseName, recommend, lastPerformance, records, weekStart } from './stats.js';
+import { getPlan, savePlan, WEEKDAYS, wd, todayKey } from '../train/plan.js';
 import { insights, claudeSummary } from './coach.js';
 import { pickExercise, exerciseForm } from './picker.js';
 import { GROUPS } from './seed.js';
 
 export const gymTabs = (active) => `
   <nav class="tabbar">
-    ${[['#/gym', '🏋️', 'Entrenar', 'train'], ['#/gym/routines', '📋', 'Rutinas', 'routines'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
+    ${[['#/gym', '📅', 'Mi semana', 'train'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
       .map(([href, ic, label, key]) => `<a href="${href}" class="${active === key ? 'active' : ''}"><span>${ic}</span>${label}</a>`).join('')}
   </nav>`;
 
 export const routines = () => list('routine').sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name, 'es'));
 
-export function startWorkout(routineId) {
+/** Empieza (o apunta) un entreno. dateKey opcional para días pasados (AAAA-MM-DD) */
+export function startWorkout(routineId, dateKey) {
   const current = activeWorkout();
   if (current) { location.hash = `#/gym/workout/${current.id}`; return; }
   const r = routineId ? get(routineId) : null;
   const entries = (r?.items || []).filter((it) => get(it.exerciseId)).map((it) => buildEntry(it.exerciseId, it));
-  const id = put('workout', { name: r?.name || 'Entreno libre', routineId: r?.id || null, startedAt: new Date().toISOString(), endedAt: null, entries, notes: '' });
+  let startedAt = new Date().toISOString();
+  let past = false;
+  if (dateKey && dateKey !== todayKey()) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    startedAt = new Date(y, m - 1, d, 18, 0).toISOString(); past = true;
+  }
+  const id = put('workout', { name: r?.name || 'Entreno libre', routineId: r?.id || null, startedAt, endedAt: null, past, entries, notes: '' });
   location.hash = `#/gym/workout/${id}`;
 }
 
 export function buildEntry(exerciseId, it = {}) {
-  const sets = Math.max(1, it.sets || 3);
-  const sug = suggestion(exerciseId, it.reps);
+  const n = Math.max(1, it.sets || 3);
+  const rec = recommend(exerciseId, it.reps);
   const last = lastPerformance(exerciseId);
-  const w = sug?.weight ?? last?.topWeight ?? null;
+  const isTime = get(exerciseId)?.type === 'time';
+  const w = rec?.weight ?? last?.topWeight ?? null;
+  const reps = rec?.reps ?? it.reps ?? null;
   return {
     exerciseId, targetReps: it.reps || null, rest: it.rest || 90, note: '',
-    sets: Array.from({ length: sets }, (_, i) => ({ weight: w || null, reps: null, secs: null, done: false, prevReps: last?.sets[i]?.reps ?? null }))
+    sets: Array.from({ length: n }, (_, i) => ({ weight: isTime ? null : w, reps: isTime ? null : reps, secs: isTime ? (reps || last?.sets[i]?.secs || null) : null, done: false, prev: last?.sets[i] ? { w: last.sets[i].weight, r: last.sets[i].reps, s: last.sets[i].secs } : null }))
   };
 }
 
-// ---------- INICIO GIMNASIO ----------
+// ---------- MI SEMANA (inicio del gimnasio) ----------
 export function gymHome(root) {
   const act = activeWorkout();
   const rs = routines();
-  const ws = finishedWorkouts();
-  const week = weeklySummary(1)[0];
+  const plan = getPlan();
+  const today = wd(new Date());
   const tips = insights();
+  const doneThisWeek = new Set(finishedWorkouts().filter((w) => weekStart(w.startedAt).getTime() === weekStart(new Date()).getTime()).map((w) => wd(w.startedAt)));
   root.innerHTML = `
-    ${header('Entrenador', { back: '#/' })}
+    ${header('Gimnasio', { back: '#/train' })}
     <main class="page">
-      ${act ? `<a class="card banner" href="#/gym/workout/${act.id}"><div><b>Entreno en curso</b><div class="muted">${esc(act.name)} · empezado ${fmtDate(act.startedAt, { hour: '2-digit', minute: '2-digit' })}</div></div><span class="chev">Continuar ›</span></a>` : ''}
+      ${act ? `<a class="card banner" href="#/gym/workout/${act.id}"><div><b>Entreno en curso</b><div class="muted">${esc(act.name)}</div></div><span class="chev">Continuar ›</span></a>` : ''}
 
-      <div class="stats-row">
-        <div class="stat"><div class="stat-v">${week.sessions}</div><div class="stat-l">sesiones esta semana</div></div>
-        <div class="stat"><div class="stat-v">${ws[0] ? Math.floor((Date.now() - new Date(ws[0].startedAt)) / 86400000) : '–'}</div><div class="stat-l">días desde el último</div></div>
-        <div class="stat"><div class="stat-v">${ws.length}</div><div class="stat-l">entrenos totales</div></div>
+      <h2 class="section">Mi semana</h2>
+      <div class="card week">
+        ${WEEKDAYS.map((name, i) => {
+          const items = plan.days[i];
+          const label = items.length ? items.map((it) => (it.type === 'gym' ? esc(get(it.routineId)?.name) : '🏃 Correr')).join(' + ') : '<span class="muted">Descanso</span>';
+          const gymItem = items.find((it) => it.type === 'gym');
+          return `<div class="week-row ${i === today ? 'is-today' : ''}">
+            <button class="week-day" data-wd="${i}"><b>${name.slice(0, 3)}</b>${doneThisWeek.has(i) ? '<i>✓</i>' : ''}</button>
+            <button class="week-lbl" data-wd="${i}">${label}</button>
+            ${i === today && gymItem && !act ? `<button class="pill go" data-start="${gymItem.routineId}">Empezar</button>` : '<span class="week-edit" aria-hidden="true">✎</span>'}
+          </div>`; }).join('')}
       </div>
+      <p class="muted small">Toca un día para elegir qué entrenas ese día de la semana.</p>
 
-      <h2 class="section">Empezar entreno</h2>
-      <div class="grid2">
-        ${rs.map((r) => `<button class="card tap routine-card" data-start="${r.id}"><b>${esc(r.name)}</b><span class="muted">${(r.items || []).length} ejercicios</span></button>`).join('')}
-        <button class="card tap routine-card free" data-start=""><b>＋ Entreno libre</b><span class="muted">sin rutina</span></button>
+      <h2 class="section">Mis días de entreno</h2>
+      ${rs.map((r) => {
+        const wds = plan.days.map((d, i) => (d.some((it) => it.routineId === r.id) ? WEEKDAYS[i].slice(0, 3) : null)).filter(Boolean);
+        return `<div class="card list-card">
+          <a class="grow" href="#/gym/routine/${r.id}"><b>${esc(r.name)}</b>
+            <div class="muted small">${(r.items || []).length} ejercicios${wds.length ? ' · ' + wds.join(', ') : ''}</div>
+            <div class="muted small clip">${(r.items || []).map((it) => esc(exerciseName(it.exerciseId))).join(' · ')}</div></a>
+          <button class="pill go" data-start="${r.id}">▶</button>
+        </div>`; }).join('') || '<p class="muted">Crea tus días de entreno (Día pecho, Día pierna…) con sus ejercicios.</p>'}
+      <div class="row gap">
+        <button class="btn primary grow" data-new>＋ Nuevo día de entreno</button>
+        <button class="btn ghost" data-free>Entreno libre</button>
       </div>
-      ${!rs.length ? `<p class="muted small">Consejo: crea tus rutinas en la pestaña <a href="#/gym/routines">Rutinas</a> para empezar con un toque.</p>` : ''}
 
       <h2 class="section">Tu entrenador dice</h2>
-      <div class="card">
-        ${tips.slice(0, 6).map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span>${esc(t.text)}</span></div>`).join('')}
-      </div>
+      <div class="card">${tips.slice(0, 5).map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span>${esc(t.text)}</span></div>`).join('')}</div>
       <button class="btn ghost full" data-claude>🤖 Pedir análisis a Claude</button>
     </main>
     ${gymTabs('train')}`;
 
-  root.querySelectorAll('[data-start]').forEach((b) => (b.onclick = () => startWorkout(b.dataset.start || null)));
+  root.querySelectorAll('[data-start]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); startWorkout(b.dataset.start); }));
+  root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => editWeekday(+b.dataset.wd, () => gymHome(root))));
+  root.querySelector('[data-new]').onclick = () => {
+    const id = put('routine', { name: 'Nuevo día', items: [], order: rs.length });
+    location.hash = `#/gym/routine/${id}`;
+  };
+  root.querySelector('[data-free]').onclick = () => startWorkout(null);
   root.querySelector('[data-claude]').onclick = () => claudeModal();
+}
+
+function editWeekday(i, done) {
+  const plan = getPlan();
+  const cur = plan.days[i];
+  const rs = routines();
+  modal(`
+    <h2>${WEEKDAYS[i]}</h2>
+    <p class="muted small">¿Qué entrenas los ${WEEKDAYS[i].toLowerCase()}? Puedes elegir varias cosas o ninguna (descanso).</p>
+    <div class="check-list">
+      ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${cur.some((it) => it.routineId === r.id) ? 'checked' : ''}/> 🏋️ ${esc(r.name)}</label>`).join('')}
+      <label class="check-item"><input type="checkbox" data-run ${cur.some((it) => it.type === 'run') ? 'checked' : ''}/> 🏃 Correr</label>
+    </div>
+    ${!rs.length ? '<p class="muted small">Todavía no tienes días de entreno: créalos primero en "Mis días de entreno".</p>' : ''}
+    <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-save>Guardar</button></div>`,
+  (el, close) => {
+    el.querySelector('[data-cancel]').onclick = close;
+    el.querySelector('[data-save]').onclick = () => {
+      const items = [...el.querySelectorAll('[data-r]:checked')].map((c) => ({ type: 'gym', routineId: c.dataset.r }));
+      if (el.querySelector('[data-run]').checked) items.push({ type: 'run' });
+      plan.days[i] = items; savePlan(plan); close(); done();
+    };
+  });
 }
 
 export function claudeModal() {
@@ -88,40 +141,24 @@ export function claudeModal() {
   });
 }
 
-// ---------- RUTINAS ----------
-export function routinesView(root) {
-  const rs = routines();
-  root.innerHTML = `
-    ${header('Rutinas', { back: '#/gym', right: '<button class="icon-btn" data-new aria-label="Nueva">＋</button>' })}
-    <main class="page">
-      ${rs.length ? rs.map((r) => `
-        <a class="card tap list-card" href="#/gym/routine/${r.id}">
-          <div><b>${esc(r.name)}</b>
-          <div class="muted small">${(r.items || []).map((it) => esc(exerciseName(it.exerciseId))).join(' · ') || 'Sin ejercicios'}</div></div>
-          <span class="chev">›</span>
-        </a>`).join('') : `<div class="empty">📋<p>Aún no tienes rutinas.<br>Crea una con tus ejercicios, series y repeticiones.</p></div>`}
-      <button class="btn primary full" data-new>＋ Nueva rutina</button>
-    </main>
-    ${gymTabs('routines')}`;
-  root.querySelectorAll('[data-new]').forEach((b) => (b.onclick = () => {
-    const id = put('routine', { name: 'Nueva rutina', items: [], order: rs.length });
-    location.hash = `#/gym/routine/${id}`;
-  }));
-}
-
+// ---------- EDITAR DÍA DE ENTRENO ----------
 export function routineEdit(root, { id }) {
   const r = get(id);
-  if (!r) { location.hash = '#/gym/routines'; return; }
+  if (!r) { location.hash = '#/gym'; return; }
   const draw = () => {
+    const plan = getPlan();
     root.innerHTML = `
-      ${header('Editar rutina', { back: '#/gym/routines' })}
+      ${header('Día de entreno', { back: '#/gym' })}
       <main class="page">
-        <label class="label">Nombre<input class="input" data-name value="${esc(r.name)}" /></label>
+        <label class="label">Nombre<input class="input big-name" data-name value="${esc(r.name)}" placeholder="Ej: Día pecho" /></label>
+        <div class="label">Qué días de la semana lo haces
+          <div class="chips">${WEEKDAYS.map((n, i) => `<button class="chip ${plan.days[i].some((it) => it.routineId === r.id) ? 'on' : ''}" data-wd="${i}">${n.slice(0, 3)}</button>`).join('')}</div>
+        </div>
         <h2 class="section">Ejercicios</h2>
         ${(r.items || []).map((it, i) => `
           <div class="card routine-item">
             <div class="row between"><b>${i + 1}. ${esc(exerciseName(it.exerciseId))}</b>
-              <div class="row">
+              <div class="row gap">
                 <button class="icon-btn sm" data-up="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
                 <button class="icon-btn sm" data-down="${i}" ${i === r.items.length - 1 ? 'disabled' : ''}>↓</button>
                 <button class="icon-btn sm danger" data-del="${i}">✕</button>
@@ -131,14 +168,20 @@ export function routineEdit(root, { id }) {
               <label class="mini">${get(it.exerciseId)?.type === 'time' ? 'Segundos' : 'Reps'}<input class="input" inputmode="numeric" data-f="reps" data-i="${i}" value="${it.reps ?? ''}" placeholder="10" /></label>
               <label class="mini">Descanso (s)<input class="input" inputmode="numeric" data-f="rest" data-i="${i}" value="${it.rest ?? 90}" /></label>
             </div>
-          </div>`).join('') || '<p class="muted">Añade los ejercicios de esta rutina.</p>'}
+          </div>`).join('') || '<p class="muted">Añade los ejercicios de este día.</p>'}
         <button class="btn ghost full" data-add>＋ Añadir ejercicio</button>
         <div class="row gap mt">
-          <button class="btn danger" data-remove>Borrar rutina</button>
+          <button class="btn danger" data-remove>Borrar</button>
           <button class="btn primary grow" data-start>▶ Empezar ahora</button>
         </div>
       </main>`;
-    root.querySelector('[data-name]').onchange = (e) => { r.name = e.target.value.trim() || 'Rutina'; save(); };
+    root.querySelector('[data-name]').onchange = (e) => { r.name = e.target.value.trim() || 'Día de entreno'; save(); };
+    root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => {
+      const p = getPlan(); const i = +b.dataset.wd;
+      const has = p.days[i].some((it) => it.routineId === r.id);
+      p.days[i] = has ? p.days[i].filter((it) => it.routineId !== r.id) : [...p.days[i], { type: 'gym', routineId: r.id }];
+      savePlan(p); b.classList.toggle('on', !has);
+    }));
     root.querySelectorAll('[data-f]').forEach((inp) => (inp.onchange = () => {
       const v = num(inp.value); r.items[inp.dataset.i][inp.dataset.f] = v == null ? null : Math.round(v); save();
     }));
@@ -150,7 +193,10 @@ export function routineEdit(root, { id }) {
       if (exId) { r.items = [...(r.items || []), { exerciseId: exId, sets: 3, reps: 10, rest: 90 }]; save(); draw(); }
     };
     root.querySelector('[data-remove]').onclick = async () => {
-      if (await confirmDialog(`¿Borrar la rutina "${r.name}"? Tus entrenos guardados no se borran.`)) { remove(r.id); location.hash = '#/gym/routines'; }
+      if (await confirmDialog(`¿Borrar "${r.name}"? Tus entrenos guardados no se borran.`)) {
+        const p = getPlan(); p.days = p.days.map((d) => d.filter((it) => it.routineId !== r.id)); savePlan(p);
+        remove(r.id); location.hash = '#/gym';
+      }
     };
     root.querySelector('[data-start]').onclick = () => { save(); startWorkout(r.id); };
   };

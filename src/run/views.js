@@ -29,7 +29,7 @@ export function runHome(root) {
   const m = monthlyKm(1)[0];
   const tips = runInsights();
   root.innerHTML = `
-    ${header('Correr', { back: '#/' })}
+    ${header('Correr', { back: '#/train' })}
     <main class="page">
       <div class="stats-row">
         <div class="stat"><div class="stat-v">${Number(w.km).toLocaleString('es-ES', { maximumFractionDigits: 1 })}</div><div class="stat-l">km esta semana</div></div>
@@ -62,10 +62,10 @@ function localInput(iso) {
   return d.toISOString().slice(0, 16);
 }
 
-export function runForm(root, { id }) {
+export function runForm(root, { id, date }) {
   const existing = id ? get(id) : null;
   if (id && !existing) { location.hash = '#/run'; return; }
-  const r = existing ? { ...existing } : { date: new Date().toISOString(), type: 'rodaje', distanceKm: null, durationSec: null, feeling: null, shoeId: shoes().find((s) => !s.retired && s.isDefault)?.id || null };
+  const r = existing ? { ...existing } : { date: date ? (() => { const [y, m, d] = date.split('-').map(Number); return new Date(y, m - 1, d, 19, 0).toISOString(); })() : new Date().toISOString(), type: 'rodaje', distanceKm: null, durationSec: null, feeling: null, shoeId: shoes().find((s) => !s.retired && s.isDefault)?.id || null };
   const h = r.durationSec ? Math.floor(r.durationSec / 3600) : '';
   const mi = r.durationSec ? Math.floor((r.durationSec % 3600) / 60) : '';
   const s = r.durationSec ? Math.round(r.durationSec % 60) : '';
@@ -139,7 +139,7 @@ export function runForm(root, { id }) {
       else if (prevLongest && r.distanceKm > prevLongest.distanceKm) toast('🏆 ¡Tu salida más larga!', 3500);
       else toast('Carrera guardada ✅');
     } else toast('Cambios guardados ✅');
-    location.hash = '#/run';
+    location.hash = date ? `#/train/day/${date}` : '#/run';
   };
   q('[data-del]')?.addEventListener('click', async () => {
     if (await confirmDialog('¿Borrar esta carrera?')) { remove(existing.id); location.hash = '#/run/history'; }

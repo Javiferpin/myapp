@@ -60,11 +60,12 @@ export function setsSummary(sets, type = 'reps') {
 const fmt = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 2 });
 
 /** Incremento de peso razonable según el ejercicio */
-function increment(exId) {
+export function increment(exId) {
   const ex = get(exId);
   if (!ex) return 2.5;
   if (['Pierna', 'Glúteo'].includes(ex.group) || /peso muerto|sentadilla|prensa/i.test(ex.name)) return 5;
-  if (/mancuerna|lateral|curl|francés|polea|face/i.test(ex.name)) return 1;
+  if (/mancuerna/i.test(ex.name)) return 2;
+  if (/lateral|curl|francés|polea|face/i.test(ex.name)) return 1;
   return 2.5;
 }
 
@@ -143,4 +144,62 @@ export function setsByGroup(days = 14) {
     }
   }
   return res;
+}
+
+/**
+ * Recomendación completa para un ejercicio:
+ * kind: 'new' | 'up' | 'keep' | 'stalled' | 'down'
+ */
+export function recommend(exId, targetReps, excludeWorkoutId) {
+  const ex = get(exId);
+  const h = exerciseHistory(exId, excludeWorkoutId);
+  const last = h.at(-1);
+  if (!last) return { kind: 'new', icon: '🆕', title: 'Primera vez', detail: 'Empieza con un peso cómodo y apunta bien: a partir de aquí te iré guiando.', weight: null, reps: targetReps || null };
+  if (ex?.type === 'time') {
+    const best = Math.max(...h.map((x) => x.maxSecs));
+    return { kind: 'up', icon: '⬆️', title: `Intenta ${last.maxSecs + 5} s`, detail: `Última vez ${last.maxSecs} s · récord ${best} s`, weight: null, reps: last.maxSecs + 5 };
+  }
+  const target = targetReps || last.target || null;
+  const top = last.topWeight;
+  const topSets = last.sets.filter((s) => (s.weight || 0) === top);
+  const allHit = target ? topSets.every((s) => s.reps >= target) : false;
+  const recent = h.slice(-4);
+  const stalled = recent.length === 4 && recent.every((r) => r.topWeight === top) && recent.at(-1).bestE1rm <= recent[0].bestE1rm;
+  const prev = h.at(-2);
+  const dropped = prev && last.bestE1rm < prev.bestE1rm * 0.92;
+  const f = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 2 });
+
+  if (!top) {
+    return { kind: 'up', icon: '⬆️', title: `Intenta ${last.maxReps + 1} repeticiones`, detail: `Última vez: ${last.maxReps} reps`, weight: null, reps: last.maxReps + 1 };
+  }
+  if (stalled) {
+    const alt = alternative(exId);
+    return { kind: 'stalled', icon: '⚠️', title: 'Estancado: toca cambiar algo',
+      detail: `4 sesiones en ${f(top)} kg sin mejorar. Opciones: baja a ${f(Math.round(top * 0.9 / 2.5) * 2.5)} kg y haz más reps para volver a subir${alt ? `, o cámbialo unas semanas por ${alt.name}` : ''}.`,
+      weight: Math.round(top * 0.9 / 2.5) * 2.5, reps: target ? target + 2 : null, alt };
+  }
+  if (allHit) {
+    const nw = top + increment(exId);
+    return { kind: 'up', icon: '⬆️', title: `Sube a ${f(nw)} kg`, detail: `La última vez completaste ${target} reps en todas las series con ${f(top)} kg.`, weight: nw, reps: target };
+  }
+  if (dropped) {
+    return { kind: 'down', icon: '😮‍💨', title: `Mantén ${f(top)} kg`, detail: 'La última sesión rindió menos de lo normal. Sin prisa: repite y céntrate en la técnica.', weight: top, reps: target };
+  }
+  const missing = target ? topSets.reduce((a, s) => a + Math.max(0, target - s.reps), 0) : 0;
+  return { kind: 'keep', icon: '➡️', title: `Mantén ${f(top)} kg`, detail: target ? `Te faltaron ${missing} reps para completar ${topSets.length}×${target}. Cuando lo consigas, subimos peso.` : 'Intenta sumar alguna repetición más que la última vez.', weight: top, reps: target };
+}
+
+/** Ejercicio alternativo del mismo grupo muscular (el menos usado últimamente) */
+export function alternative(exId) {
+  const ex = get(exId);
+  if (!ex) return null;
+  const since = Date.now() - 28 * 86400000;
+  const used = {};
+  for (const w of finishedWorkouts()) {
+    if (new Date(w.startedAt).getTime() < since) break;
+    for (const e of w.entries || []) used[e.exerciseId] = (used[e.exerciseId] || 0) + 1;
+  }
+  const cands = exercises().filter((e) => e.group === ex.group && e.id !== exId && e.type === ex.type);
+  if (!cands.length) return null;
+  return cands.sort((a, b) => (used[a.id] || 0) - (used[b.id] || 0))[0];
 }
