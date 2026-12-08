@@ -2,6 +2,7 @@
 import { get, put, remove } from '../store.js';
 import { esc, header, modal, toast, num, fmtDate, confirmDialog, copyText } from '../ui.js';
 import { exercises } from '../gym/stats.js';
+import { latestWeight } from '../body/views.js';
 import { fmtDur, fmtPace, DISTANCES } from '../run/stats.js';
 import { goals, races, goalProgress, checkCompletions, proposals, acceptProposal, dismissProposal, xpInfo, achievements, predictTime, GOAL_XP, weeklyChallenge, extendGoal, retargetGoal, claudeGoalsPrompt } from './engine.js';
 
@@ -114,7 +115,7 @@ function goalCard(g) {
 
 function goalMenu(g, done) {
   const p = goalProgress(g);
-  const unit = { strength: 'kg', reps: 'reps', consistency: 'entrenos', run_volume: 'km' }[g.type];
+  const unit = { strength: 'kg', reps: 'reps', consistency: 'entrenos', run_volume: 'km', body: 'kg' }[g.type];
   modal(`<h2>${g.icon || '🎯'} ${esc(g.title)}</h2>
     <p class="muted small">${esc(p.label)}${g.deadline ? ' · plazo ' + fmtDate(g.deadline + 'T12:00', { day: 'numeric', month: 'long' }) : ''}</p>
     <div class="progress"><div style="width:${Math.round(p.pct * 100)}%"></div></div>
@@ -150,10 +151,11 @@ function goalForm(done) {
       <option value="consistency">🔥 Número de entrenos de gimnasio</option>
       <option value="run_time">⏱️ Bajar mi marca en una distancia</option>
       <option value="run_volume">🛣️ Kilómetros corridos</option>
+      <option value="body">⚖️ Llegar a un peso corporal</option>
     </select></label>
     <label class="label" data-show="strength reps">Ejercicio<select class="input" data-ex>${exs.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select></label>
     <label class="label" data-show="run_time">Distancia<select class="input" data-dist>${DISTANCES.map(([d, l]) => `<option value="${d}" ${d === 10 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="label" data-show="strength reps consistency run_volume"><span data-tlabel>Objetivo</span><input class="input" inputmode="decimal" data-target /></label>
+    <label class="label" data-show="strength reps consistency run_volume body"><span data-tlabel>Objetivo</span><input class="input" inputmode="decimal" data-target /></label>
     <div class="label" data-show="run_time">Tiempo objetivo
       <div class="row gap time-in"><input class="input" inputmode="numeric" data-h placeholder="h" /><span>:</span><input class="input" inputmode="numeric" data-m placeholder="min" /><span>:</span><input class="input" inputmode="numeric" data-s placeholder="seg" /></div>
     </div>
@@ -164,7 +166,7 @@ function goalForm(done) {
     const upd = () => {
       const t = q('[data-type]').value;
       el.querySelectorAll('[data-show]').forEach((n) => (n.style.display = n.dataset.show.split(' ').includes(t) ? '' : 'none'));
-      q('[data-tlabel]').textContent = { strength: 'Peso objetivo (kg)', reps: 'Repeticiones', consistency: 'Número de entrenos', run_volume: 'Kilómetros' }[t] || 'Objetivo';
+      q('[data-tlabel]').textContent = { strength: 'Peso objetivo (kg)', reps: 'Repeticiones', consistency: 'Número de entrenos', run_volume: 'Kilómetros', body: 'Peso corporal objetivo (kg)' }[t] || 'Objetivo';
     };
     q('[data-type]').onchange = upd; upd();
     q('[data-cancel]').onclick = close;
@@ -186,6 +188,11 @@ function goalForm(done) {
           g.icon = '💪'; g.title = type === 'strength' ? `${ex.name} a ${String(g.target).replace('.', ',')} kg` : `${g.target} ${ex.name.toLowerCase()} seguidas`;
           g.start = 0;
         } else if (type === 'consistency') { g.icon = '🔥'; g.title = `${g.target} entrenos`; }
+        else if (type === 'body') {
+          const cur = latestWeight()?.kg;
+          if (!cur) return toast('Apunta antes tu peso actual en Peso corporal');
+          g.start = cur; g.icon = '⚖️'; g.title = `Llegar a ${String(g.target).replace('.', ',')} kg`;
+        }
         else { g.icon = '🛣️'; g.title = `${String(g.target).replace('.', ',')} km corriendo`; }
       }
       put('goal', g); close(); toast('Objetivo creado 🎯'); done();

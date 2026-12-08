@@ -2,6 +2,7 @@
 import { list, get, put, scopedId } from '../store.js';
 import { finishedWorkouts, exerciseHistory, doneSets, increment, recommend, weeklySummary } from '../gym/stats.js';
 import { runs, pace, fmtDur, DISTANCES } from '../run/stats.js';
+import { latestWeight } from '../body/views.js';
 
 const DAY = 86400000;
 const fmt = (n) => Number(n).toLocaleString('es-ES', { maximumFractionDigits: 1 });
@@ -11,7 +12,7 @@ export { roundTo };
 export const goals = () => list('goal').sort((a, b) => (a.deadline || '9').localeCompare(b.deadline || '9'));
 export const races = () => list('race').filter((r) => r.date >= new Date(Date.now() - DAY).toISOString()).sort((a, b) => a.date.localeCompare(b.date));
 
-export const GOAL_XP = { strength: 300, reps: 300, consistency: 250, run_time: 400, run_volume: 250, first: 100 };
+export const GOAL_XP = { strength: 300, reps: 300, consistency: 250, run_time: 400, run_volume: 250, body: 300, first: 100 };
 
 // ---------- Valores actuales ----------
 function bestWeightSince(exId, since) {
@@ -79,6 +80,14 @@ export function goalProgress(g) {
       cur = kmBetween(g.createdAt, end);
       pct = cur / g.target;
       label = `${fmt(cur)} / ${fmt(g.target)} km`;
+      break;
+    }
+    case 'body': {
+      cur = latestWeight()?.kg ?? null;
+      const start = g.start ?? cur;
+      const span = Math.abs(g.target - start);
+      pct = cur == null ? 0 : span ? (g.target < start ? (start - cur) / span : (cur - start) / span) : 1;
+      label = `${cur != null ? fmt(cur) : '–'} → ${fmt(g.target)} kg`;
       break;
     }
     case 'run_time': {
@@ -236,7 +245,7 @@ export function extendGoal(g, days = 14) {
   put('goal', { ...g, deadline: new Date(base.getTime() + days * DAY).toISOString().slice(0, 10) });
 }
 export function retargetGoal(g, target) {
-  const title = g.type === 'strength' ? g.title.replace(/a [\d.,]+ kg$/, `a ${fmt(target)} kg`)
+  const title = g.type === 'body' ? `Llegar a ${fmt(target)} kg` : g.type === 'strength' ? g.title.replace(/a [\d.,]+ kg$/, `a ${fmt(target)} kg`)
     : g.type === 'run_time' ? g.title.replace(/menos de [\d:]+$/, `menos de ${fmtDur(target)}`)
     : g.title.replace(/^[\d.,]+/, fmt(target));
   put('goal', { ...g, target, title });

@@ -9,8 +9,15 @@ import { weeklyKm, fmtKm, fmtDur, fmtPace, pace, typeInfo } from '../run/stats.j
 import { startWorkout, routines, workoutGroups, entriesFromGroups } from '../gym/home.js';
 import { levelCard, notifyCompletions } from '../goals/views.js';
 import { goals, proposals } from '../goals/engine.js';
+import { bodySummary } from '../body/views.js';
 
 let calMonth = null; // { y, m }
+
+function bodyTile() {
+  const s = bodySummary();
+  if (!s) return 'Apunta tu peso';
+  return `${s.last.kg.toLocaleString('es-ES')} kg${s.d30 != null ? ` · ${s.d30 > 0 ? '+' : s.d30 < 0 ? '−' : '±'}${Math.abs(s.d30).toLocaleString('es-ES', { maximumFractionDigits: 1 })} en 30 d` : ''}${s.daysSince >= 7 ? ' · toca pesarse' : ''}`;
+}
 
 function activeGoalsTxt() {
   const a = goals().filter((g) => !g.completedAt).length;
@@ -41,6 +48,7 @@ export function trainHub(root) {
       <div class="modules">
         <a class="module" href="#/gym" style="--c:#4ade80"><span class="module-i">🏋️</span><b>Gimnasio</b><span class="muted small">Tu semana, días y progreso</span></a>
         <a class="module" href="#/run" style="--c:#60a5fa"><span class="module-i">🏃</span><b>Correr</b><span class="muted small">Salidas, marcas y zapatillas</span></a>
+        <a class="module" href="#/body" style="--c:#a78bfa"><span class="module-i">⚖️</span><b>Peso</b><span class="muted small">${bodyTile()}</span></a>
         <a class="module" href="#/goals" style="--c:#fbbf24"><span class="module-i">🎯</span><b>Objetivos</b><span class="muted small">${activeGoalsTxt()}</span></a>
       </div>
       ${tips.length ? `<h2 class="section">Tu entrenador dice</h2><div class="card">${tips.map((t) => `<div class="tip ${t.tone}"><span class="tip-i">${t.icon}</span><span>${esc(t.text)}</span></div>`).join('')}</div>` : ''}

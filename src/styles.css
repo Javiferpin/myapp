@@ -384,3 +384,8 @@ body.private .m-chart canvas { filter: blur(6px); }
 .linkbtn { border: 0; background: none; color: var(--accent); font-size: 12px; padding: 0 2px; text-decoration: underline; }
 .assm { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 6px 8px; align-items: center; font-size: 13px; }
 .assm .input { padding: 8px; text-align: center; }
+/* Peso corporal */
+.bw-card { background: linear-gradient(160deg, #221a3a, var(--bg2) 60%); border-color: #3b2f63; }
+.big-step { grid-template-columns: 64px 1fr 64px; }
+.big-step button { height: 76px; font-size: 30px; }
+.big-step input { font-size: 34px; }
