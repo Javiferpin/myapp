@@ -28,6 +28,14 @@ export function dueMonth() {
   if (now.getDate() >= 20) return cur;
   return snapshotFor(prev) ? cur : prev;
 }
+/** ¿Toca ya actualizar? Solo si ese mes no está hecho y han pasado ≥ 20 días desde la última actualización */
+export function updateReady() {
+  const due = dueMonth();
+  if (snapshotFor(due)) return { due, ready: false, done: true };
+  const last = snapshots().at(-1);
+  const days = last?.date ? (Date.now() - new Date(last.date)) / 86400000 : 99;
+  return { due, ready: days >= 20, done: false, days };
+}
 
 // ---------- INICIO ----------
 export function moneyHome(root) {
@@ -40,8 +48,9 @@ export function moneyHome(root) {
   const an = analyses();
   const lastA = [...an].reverse().find((a) => !a.baseline) || null;
   const av = averages(6);
-  const due = dueMonth();
-  const dueDone = !!snapshotFor(due);
+  const upd = updateReady();
+  const due = upd.due;
+  const dueDone = upd.done;
   const total = last ? totalOf(last) : 0;
   const prevT = snaps.length > 1 ? totalOf(snaps.at(-2)) : null;
   const spend = monthlySpend();
@@ -66,11 +75,16 @@ export function moneyHome(root) {
           <div class="acc-row"><span>${typeOf(a.type)[2]} ${esc(a.name)}${a.rate ? ` <span class="muted small">${inVal(a.rate)}%</span>` : ''}</span><b>${eur(v)}</b><span class="muted small">${total ? Math.round((v / total) * 100) : 0}%</span></div>`; }).join('')}</div>
       </section>
 
-      <a class="btn ${dueDone ? 'ghost' : 'primary'} full big" href="#/money/update/${due}">${dueDone ? `✎ Editar saldos de ${monthLabel(due)}` : `📝 Actualizar saldos de ${monthLabel(due)}`}</a>
-      ${!dueDone ? '<p class="muted small center">Hazlo cada mes justo después de cobrar la nómina: 2 minutos y la app calcula el resto.</p>' : ''}
+      ${dueDone ? `<a class="btn ghost full big" href="#/money/update/${due}">✎ Editar saldos de ${monthLabel(due)}</a>`
+        : upd.ready ? `<a class="btn primary full big" href="#/money/update/${due}">📝 Actualizar saldos de ${monthLabel(due)}</a>
+          <p class="muted small center">Hazlo justo después de cobrar la nómina: 2 minutos y la app calcula el resto.</p>`
+        : `<div class="card next-upd"><b>📅 Próxima actualización: cuando cobres la nómina de ${monthLabel(due)}</b>
+          <div class="muted small">Ese día actualiza tus saldos y verás cuánto has ahorrado y gastado. Si quieres corregir tus saldos actuales, toca el mes en el historial.</div>
+          <a class="small" href="#/money/update/${due}">¿Ya has cobrado? Actualizar ahora ›</a></div>`}
 
       ${lastA ? `
       <h2 class="section cap">${monthLabel(lastA.snap.month)}</h2>
+      ${lastA.unchanged ? `<div class="card warn-card">⚠️ <b>Los saldos son iguales que el mes anterior.</b><div class="small">Por eso parece que te has gastado todo. ¿Lo actualizaste antes de cobrar? Corrige los saldos (o borra el mes) en <a href="#/money/update/${lastA.snap.month}">Editar ${monthLabel(lastA.snap.month)}</a>.</div></div>` : ''}
       <div class="card month-card">
         <div class="mc-top">
           <div><div class="muted small">Has ahorrado</div><div class="mc-v ${lastA.saved >= 0 ? 'up-c' : 'down-c'}">${eur(lastA.saved)}</div></div>
@@ -87,7 +101,7 @@ export function moneyHome(root) {
           <div><span><i class="dot saved"></i>Ahorrado</span><b>${eur(lastA.saved)}</b></div>
           <div class="sep"><span>Aportado a inversión</span><b>${eur(lastA.contrib)}</b></div>
           <div><span>Inversiones (mercado)</span><b class="${lastA.market >= 0 ? 'up-c' : 'down-c'}">${eur(lastA.market, { sign: true })}</b></div>
-          ${lastA.interest >= 1 ? `<div><span>Intereses (estimados)</span><b class="up-c">${eur(lastA.interest, { sign: true })}</b></div>` : ''}
+
         </div>
       </div>` : snaps.length === 1 ? `
       <div class="card"><b>🚀 Punto de partida guardado</b><p class="muted small">El mes que viene, justo después de cobrar, actualiza tus saldos y verás cuánto has ahorrado, cuánto has gastado y cómo van tus inversiones.</p></div>` : ''}
@@ -109,6 +123,7 @@ export function moneyHome(root) {
           <div class="muted small">*Supuesto ilustrativo, no garantizado: las inversiones pueden subir o bajar.</div></div></div>` : ''}
       </div>
 
+      ${an.length === 1 ? `<h2 class="section">Meses</h2><a class="card tap list-card" href="#/money/update/${an[0].snap.month}"><div class="grow"><b class="cap">${monthLabel(an[0].snap.month)}</b><div class="muted small">Punto de partida · toca para corregir saldos</div></div><b>${eur(an[0].total)}</b><span class="chev">›</span></a>` : ''}
       ${an.length > 1 ? `
       <h2 class="section">Evolución del patrimonio</h2>
       <div class="card chart-card m-chart"><canvas data-c1></canvas></div>

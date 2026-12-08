@@ -49,16 +49,16 @@ export function analyzeMonth(snap) {
   const income = (Number(snap.income) || 0) + (snap.extras || []).reduce((a, e) => a + (Number(e.amount) || 0), 0);
   if (!prev) return { snap, prev: null, total, liquid, invest, income, baseline: true };
   const contrib = Number(snap.contributions) || 0;
-  // Intereses estimados de cuentas remuneradas (TAE/12 sobre el saldo anterior)
-  const interest = accounts(true).filter((a) => a.type === 'savings' && a.rate).reduce((s, a) => s + (Number(prev.balances?.[a.id]) || 0) * (a.rate / 100) / 12, 0);
   const market = investOf(snap) - investOf(prev) - contrib;
   const totalDelta = total - totalOf(prev);
-  const saved = totalDelta - market - interest; // lo que has ahorrado de tu sueldo
+  const saved = totalDelta - market; // lo que ha crecido tu dinero sin contar el mercado (incluye intereses de cuentas)
+  const interest = 0;
+  const unchanged = Math.abs(liquidOf(snap) - liquidOf(prev)) < 1 && !contrib;
   const spent = income ? income - saved : null;
   const fixed = fixedTotal();
   const big = (snap.bigExpenses || []).reduce((a, e) => a + (Number(e.amount) || 0), 0);
   const variable = spent != null ? spent - fixed - big : null;
-  return { snap, prev, total, liquid, invest, income, contrib, interest, market, totalDelta, saved, spent, fixed, big, variable, rate: income ? saved / income : null };
+  return { snap, prev, total, liquid, invest, income, contrib, interest, market, totalDelta, saved, spent, fixed, big, variable, unchanged, rate: income ? saved / income : null };
 }
 
 export const analyses = () => snapshots().map(analyzeMonth);

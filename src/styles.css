@@ -344,3 +344,5 @@ body.private .m { filter: blur(7px); user-select: none; }
 .setup-intro { background: linear-gradient(160deg, #2a2108, var(--bg2)); border-color: #4a3a10; }
 .m-chart .m { filter: none; }
 body.private .m-chart canvas { filter: blur(6px); }
+.next-upd { gap: 6px; }
+.warn-card { border-color: #5c4610; background: #2a2108; color: #fde2a7; gap: 4px; }
