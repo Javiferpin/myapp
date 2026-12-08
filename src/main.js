@@ -132,7 +132,7 @@ function settingsView(root) {
     root.innerHTML = `
       ${header('Ajustes', { back: '#/' })}
       <main class="page">
-        <div class="card"><div class="muted small">Sesión iniciada como</div><b>${esc(email)}</b></div>
+        <div class="card"><div class="muted small">Sesión iniciada como</div><b>${esc(displayUser(email))}</b></div>
         <h2 class="section">Sincronización</h2>
         <div class="card">
           <div class="row between"><span>Estado</span><b>${{ ok: 'Sincronizado ✅', syncing: 'Sincronizando…', offline: 'Sin conexión 📴', error: 'Error ⚠️', idle: '—' }[s.status]}</b></div>
@@ -196,6 +196,11 @@ function runCsv() {
 }
 
 // ---------- Login ----------
+// Los usuarios sin email entran con un nombre: por dentro se convierte en nombre@myapp.local
+const USER_DOMAIN = '@myapp.local';
+const toLogin = (v) => { const x = String(v || '').trim().toLowerCase(); return x.includes('@') ? x : x + USER_DOMAIN; };
+export const displayUser = (email) => (email || '').endsWith(USER_DOMAIN) ? email.slice(0, -USER_DOMAIN.length) : email;
+
 function loginView() {
   app.innerHTML = `
     <main class="login">
@@ -203,7 +208,7 @@ function loginView() {
       <h1>MyApp</h1>
       <p class="muted">Tu espacio personal</p>
       <form class="card login-card" data-form>
-        <label class="label">Email<input class="input" type="email" name="email" autocomplete="username" required /></label>
+        <label class="label">Usuario o email<input class="input" type="text" name="email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required /></label>
         <label class="label">Contraseña<input class="input" type="password" name="password" autocomplete="current-password" required /></label>
         <button class="btn primary full" type="submit">Entrar</button>
         <p class="err-text small" data-err></p>
@@ -213,9 +218,9 @@ function loginView() {
     e.preventDefault();
     const f = new FormData(e.target);
     const btn = e.target.querySelector('button'); btn.disabled = true; btn.textContent = 'Entrando…';
-    const { error } = await supabase.auth.signInWithPassword({ email: f.get('email').trim(), password: f.get('password') });
+    const { error } = await supabase.auth.signInWithPassword({ email: toLogin(f.get('email')), password: f.get('password') });
     if (error) {
-      app.querySelector('[data-err]').textContent = navigator.onLine ? 'Email o contraseña incorrectos.' : 'Necesitas conexión para entrar la primera vez.';
+      app.querySelector('[data-err]').textContent = navigator.onLine ? 'Usuario o contraseña incorrectos.' : 'Necesitas conexión para entrar la primera vez.';
       btn.disabled = false; btn.textContent = 'Entrar';
     }
   };
