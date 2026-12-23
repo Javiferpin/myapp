@@ -65,7 +65,7 @@ export function progressView(root) {
         <h2 class="section">${esc(sct.name)}</h2>
         <div class="card prog-list">${sct.items.map((t) => (t.empty ? emptyRow(t.ex) : progRow(t))).join('')}</div>`).join('')}
       <p class="muted small">La flecha compara tu peso de ahora con el de hace unas 4 semanas. Toca un ejercicio para ver su evolución completa.</p>
-      ` : '<div class="empty">📈<p>Crea tus grupos de ejercicios en Gimnasio y registra tus entrenos: aquí verás cómo evoluciona cada ejercicio, si subes, si estás estancado y tus récords.</p></div>'}
+      ` : '<div class="empty">📈<p>Crea tus grupos de ejercicios en "Mi semana" y registra tus entrenos: aquí verás cómo evoluciona cada ejercicio, si subes, si estás estancado y tus récords.</p></div>'}
     </main>
     ${gymTabs('progress')}`;
 }

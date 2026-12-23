@@ -10,7 +10,7 @@ import { GROUPS } from './seed.js';
 
 export const gymTabs = (active) => `
   <nav class="tabbar">
-    ${[['#/gym', '🏋️', 'Entrenar', 'train'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
+    ${[['#/gym', '📅', 'Mi semana', 'train'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
       .map(([href, ic, label, key]) => `<a href="${href}" class="${active === key ? 'active' : ''}"><span>${ic}</span>${label}</a>`).join('')}
   </nav>`;
 
@@ -61,25 +61,43 @@ export function buildEntry(exerciseId, it = {}) {
   };
 }
 
-// ---------- INICIO DEL GIMNASIO ----------
+// ---------- MI SEMANA (inicio del gimnasio) ----------
 export function gymHome(root) {
   const act = activeWorkout();
   const rs = routines();
+  const plan = getPlan();
+  const today = wd(new Date());
   const tips = insights();
+  const doneThisWeek = new Set(finishedWorkouts().filter((w) => weekStart(w.startedAt).getTime() === weekStart(new Date()).getTime()).map((w) => wd(w.startedAt)));
   root.innerHTML = `
     ${header('Gimnasio', { back: '#/train' })}
     <main class="page">
       ${act ? `<a class="card banner" href="#/gym/workout/${act.id}"><div><b>Entreno en curso</b><div class="muted">${esc(act.name)}</div></div><span class="chev">Continuar ›</span></a>` : ''}
 
+      <h2 class="section">Mi semana</h2>
+      <div class="card week">
+        ${WEEKDAYS.map((name, i) => {
+          const items = plan.days[i];
+          const label = items.length ? items.map((it) => (it.type === 'gym' ? esc(get(it.routineId)?.name) : '🏃 Correr')).join(' + ') : '<span class="muted">Descanso</span>';
+          const gymIds = items.filter((it) => it.type === 'gym').map((it) => it.routineId);
+          return `<div class="week-row ${i === today ? 'is-today' : ''}">
+            <button class="week-day" data-wd="${i}"><b>${name.slice(0, 3)}</b>${doneThisWeek.has(i) ? '<i>✓</i>' : ''}</button>
+            <button class="week-lbl" data-wd="${i}">${label}</button>
+            ${i === today && gymIds.length && !act ? `<button class="pill go" data-start="${gymIds.join(',')}">Empezar</button>` : '<span class="week-edit" aria-hidden="true">✎</span>'}
+          </div>`; }).join('')}
+      </div>
+      <p class="muted small">Toca un día para elegir qué entrenas ese día de la semana.</p>
+
       <h2 class="section">Mis grupos de ejercicios</h2>
       ${rs.map((r) => {
+        const wds = plan.days.map((d, i) => (d.some((it) => it.routineId === r.id) ? WEEKDAYS[i].slice(0, 3) : null)).filter(Boolean);
         return `<div class="card list-card grp-card">
           <a class="grow" href="#/gym/routine/${r.id}"><b>${esc(r.name)}</b>
-            <div class="muted small">${plural((r.items || []).length, 'ejercicio')}</div>
+            <div class="muted small">${plural((r.items || []).length, 'ejercicio')}${wds.length ? ' · ' + wds.join(', ') : ''}</div>
             <div class="grp-ex">${(r.items || []).map((it) => { const st = currentStatus(it.exerciseId); const ex = get(it.exerciseId); const rc = st.sessions ? recommend(it.exerciseId, it.reps) : null;
               return `<div class="grp-ex-row"><span class="clip">${esc(ex?.name || '')}</span><b>${ex?.type === 'time' ? (st.recordSecs ? st.recordSecs + ' s' : '–') : st.current != null ? String(st.current).replace('.', ',') + ' kg' : '–'}</b><span class="grp-rec" title="${esc(rc?.title || '')}">${rc ? rc.icon : ''}</span></div>`; }).join('')}</div></a>
           <button class="pill go" data-start="${r.id}">▶</button>
-        </div>`; }).join('') || '<p class="muted">Crea tus grupos (Pecho, Espalda, Bíceps…) con los ejercicios que haces en cada uno. Luego, cada día, eliges qué grupos entrenas desde Hoy o el calendario.</p>'}
+        </div>`; }).join('') || '<p class="muted">Crea tus grupos (Pecho, Espalda, Bíceps…) con los ejercicios que haces en cada uno. Luego, cada día, eliges qué grupos entrenas.</p>'}
       <div class="row gap">
         <button class="btn primary grow" data-new>＋ Nuevo grupo</button>
         <button class="btn ghost" data-free>Entreno libre</button>
@@ -96,6 +114,7 @@ export function gymHome(root) {
     ${gymTabs('train')}`;
 
   root.querySelectorAll('[data-start]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); startWorkout(b.dataset.start); }));
+  root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => editWeekday(+b.dataset.wd, () => gymHome(root))));
   root.querySelector('[data-new]').onclick = () => {
     const id = put('routine', { name: 'Nuevo grupo', items: [], order: rs.length });
     location.hash = `#/gym/routine/${id}`;
@@ -103,6 +122,29 @@ export function gymHome(root) {
   root.querySelector('[data-free]').onclick = () => startWorkout(null);
   root.querySelector('[data-share]')?.addEventListener('click', () => shareModal());
   root.querySelector('[data-claude]').onclick = () => claudeModal();
+}
+
+function editWeekday(i, done) {
+  const plan = getPlan();
+  const cur = plan.days[i];
+  const rs = routines();
+  modal(`
+    <h2>${WEEKDAYS[i]}</h2>
+    <p class="muted small">¿Qué entrenas los ${WEEKDAYS[i].toLowerCase()}? Puedes elegir varias cosas o ninguna (descanso).</p>
+    <div class="check-list">
+      ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${cur.some((it) => it.routineId === r.id) ? 'checked' : ''}/> 🏋️ ${esc(r.name)}</label>`).join('')}
+      <label class="check-item"><input type="checkbox" data-run ${cur.some((it) => it.type === 'run') ? 'checked' : ''}/> 🏃 Correr</label>
+    </div>
+    ${!rs.length ? '<p class="muted small">Todavía no tienes grupos: créalos primero en "Mis grupos de ejercicios".</p>' : ''}
+    <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-save>Guardar</button></div>`,
+  (el, close) => {
+    el.querySelector('[data-cancel]').onclick = close;
+    el.querySelector('[data-save]').onclick = () => {
+      const items = [...el.querySelectorAll('[data-r]:checked')].map((c) => ({ type: 'gym', routineId: c.dataset.r }));
+      if (el.querySelector('[data-run]').checked) items.push({ type: 'run' });
+      plan.days[i] = items; savePlan(plan); close(); done();
+    };
+  });
 }
 
 export function claudeModal() {
@@ -127,10 +169,14 @@ export function routineEdit(root, { id }) {
   const r = get(id);
   if (!r) { location.hash = '#/gym'; return; }
   const draw = () => {
+    const plan = getPlan();
     root.innerHTML = `
       ${header('Grupo de ejercicios', { back: '#/gym' })}
       <main class="page">
         <label class="label">Nombre<input class="input big-name" data-name value="${esc(r.name)}" placeholder="Ej: Pecho" /></label>
+        <div class="label">Días de la semana en que lo sueles hacer (opcional)
+          <div class="chips">${WEEKDAYS.map((n, i) => `<button class="chip ${plan.days[i].some((it) => it.routineId === r.id) ? 'on' : ''}" data-wd="${i}">${n.slice(0, 3)}</button>`).join('')}</div>
+        </div>
         <h2 class="section">Ejercicios</h2>
         ${(r.items || []).map((it, i) => (() => { const ex = get(it.exerciseId); const isTime = ex?.type === 'time'; const st = currentStatus(it.exerciseId); const rec = recommend(it.exerciseId, it.reps); return `
           <div class="card routine-item">
@@ -158,6 +204,12 @@ export function routineEdit(root, { id }) {
         </div>
       </main>`;
     root.querySelector('[data-name]').onchange = (e) => { r.name = e.target.value.trim() || 'Grupo'; save(); };
+    root.querySelectorAll('[data-wd]').forEach((b) => (b.onclick = () => {
+      const p = getPlan(); const i = +b.dataset.wd;
+      const has = p.days[i].some((it) => it.routineId === r.id);
+      p.days[i] = has ? p.days[i].filter((it) => it.routineId !== r.id) : [...p.days[i], { type: 'gym', routineId: r.id }];
+      savePlan(p); b.classList.toggle('on', !has);
+    }));
     root.querySelectorAll('[data-f]').forEach((inp) => (inp.onchange = () => {
       const v = num(inp.value); r.items[inp.dataset.i][inp.dataset.f] = v == null ? null : Math.round(v); save();
     }));
