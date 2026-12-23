@@ -82,7 +82,7 @@ export function runClaudeSummary(days = 28) {
   L.push('', '## Km por semana (últimas 8)');
   weeklyKm(8).forEach((w) => L.push(`- Semana del ${w.start.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}: ${fmtKm(w.km, 1)} (${w.runs} salidas)`));
   const marks = bestMarks().filter((m) => m.best);
-  if (marks.length) { L.push('', '## Mejores marcas'); marks.forEach((m) => L.push(`- ${m.label}: ${fmtDur(m.time)} (${fmtPace(m.time / m.d)})${m.manual ? ' (marca anterior a la app)' : ''}`)); }
+  if (marks.length) { L.push('', '## Mejores marcas'); marks.forEach((m) => L.push(`- ${m.label}: ${fmtDur(m.time)} (${fmtPace(m.time / m.d)})`)); }
   const tips = runInsights().map((i) => `- ${i.text}`);
   if (tips.length) L.push('', '## Avisos de mi app', ...tips);
   return L.join('\n');

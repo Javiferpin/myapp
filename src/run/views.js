@@ -177,9 +177,9 @@ export function runProgress(root) {
     <main class="page">
       <h2 class="section">Mejores marcas</h2>
       <div class="card">
-        ${marks.map((x) => `<button class="row between mark mark-btn" data-mark="${x.d}"><span>${x.label}</span>${x.best ? `<span class="right"><b>${fmtDur(x.time)}</b> <span class="muted small">${fmtPace(x.time / x.d)}${x.manual ? ' · ✍️ anterior' : x.exact ? '' : ' · est.'}</span>${x.date ? `<br><span class="muted small">${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}</span>` : '<span class="muted small">＋ añadir</span>'}</button>`).join('')}
+        ${marks.map((x) => `<button class="row between mark mark-btn" data-mark="${x.d}"><span>${x.label}</span>${x.best ? `<span class="right"><b>${fmtDur(x.time)}</b> <span class="muted small">${fmtPace(x.time / x.d)}</span>${x.date ? `<br><span class="muted small">${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}</span>` : '<span class="muted small">＋ añadir</span>'}</button>`).join('')}
         ${lr ? `<div class="row between mark"><span>Salida más larga</span><b>${fmtKm(lr.distanceKm)}</b></div>` : ''}
-        <p class="muted small">Toca una distancia para apuntar una marca tuya de antes de la app. Siempre se muestra la mejor: si luego la superas en una carrera, se actualiza sola. "✍️ anterior" = marca apuntada a mano · "est." = estimada de una salida algo más larga, al mismo ritmo.</p>
+        <p class="muted small">Toca una distancia para poner o cambiar tu marca. Si la superas en una carrera, se actualiza sola.</p>
       </div>
       <h2 class="section">Km por semana</h2>
       <div class="card chart-card"><canvas data-c1></canvas></div>
@@ -210,12 +210,11 @@ function prForm(d, done) {
   const t = cur?.timeSec || 0;
   modal(`
     <h2>Marca de ${esc(label)}</h2>
-    ${best?.best ? `<p class="muted small">Tu mejor marca ahora: <b>${fmtDur(best.time)}</b> ${best.manual ? '(apuntada a mano)' : '(de una carrera registrada)'}</p>` : ''}
-    <p class="small">Apunta tu mejor tiempo de antes de usar la app. Si una carrera registrada es mejor, se mostrará esa.</p>
+    ${best?.best ? `<p class="muted small">Ahora: <b>${fmtDur(best.time)}</b></p>` : ''}
     <div class="label">Tiempo
       <div class="row gap time-in"><input class="input" inputmode="numeric" data-h placeholder="h" value="${t >= 3600 ? Math.floor(t / 3600) : ''}" /><span>:</span><input class="input" inputmode="numeric" data-m placeholder="min" value="${t ? Math.floor((t % 3600) / 60) : ''}" /><span>:</span><input class="input" inputmode="numeric" data-s placeholder="seg" value="${t ? Math.round(t % 60) : ''}" /></div>
     </div>
-    <label class="label">Fecha aproximada (opcional)<input class="input" type="date" data-date value="${cur?.date ? cur.date.slice(0, 10) : ''}" /></label>
+    <label class="label">Fecha (opcional)<input class="input" type="date" data-date value="${cur?.date ? cur.date.slice(0, 10) : ''}" /></label>
     <label class="label">Nota (opcional)<input class="input" data-note value="${esc(cur?.note || '')}" placeholder="Ej: carrera popular de mi barrio" /></label>
     <div class="row gap end">${cur ? '<button class="btn danger" data-del>Borrar</button>' : ''}<button class="btn ghost" data-c>Cancelar</button><button class="btn primary" data-save>Guardar</button></div>`,
   (el, close) => {
@@ -230,7 +229,7 @@ function prForm(d, done) {
       put('runpr', { ...(cur || {}), distance: d, timeSec: Math.round(sec), date, note: q('[data-note]').value.trim() });
       close(); toast(`Marca de ${label} guardada ✅`); done();
     };
-    q('[data-del]')?.addEventListener('click', async () => { close(); if (await confirmDialog(`¿Borrar tu marca anterior de ${label}?`)) { remove(cur.id); done(); } });
+    q('[data-del]')?.addEventListener('click', async () => { close(); if (await confirmDialog(`¿Borrar tu marca de ${label}?`)) { remove(cur.id); done(); } });
   });
 }
 
