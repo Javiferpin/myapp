@@ -10,7 +10,7 @@ import { GROUPS } from './seed.js';
 
 export const gymTabs = (active) => `
   <nav class="tabbar">
-    ${[['#/gym', '📅', 'Mi semana', 'train'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
+    ${[['#/gym', '🏋️', 'Grupos', 'train'], ['#/gym/history', '🗓️', 'Historial', 'history'], ['#/gym/progress', '📈', 'Progreso', 'progress'], ['#/gym/exercises', '💪', 'Ejercicios', 'exercises']]
       .map(([href, ic, label, key]) => `<a href="${href}" class="${active === key ? 'active' : ''}"><span>${ic}</span>${label}</a>`).join('')}
   </nav>`;
 
@@ -73,20 +73,6 @@ export function gymHome(root) {
     ${header('Gimnasio', { back: '#/train' })}
     <main class="page">
       ${act ? `<a class="card banner" href="#/gym/workout/${act.id}"><div><b>Entreno en curso</b><div class="muted">${esc(act.name)}</div></div><span class="chev">Continuar ›</span></a>` : ''}
-
-      <h2 class="section">Mi semana</h2>
-      <div class="card week">
-        ${WEEKDAYS.map((name, i) => {
-          const items = plan.days[i];
-          const label = items.length ? items.map((it) => (it.type === 'gym' ? esc(get(it.routineId)?.name) : '🏃 Correr')).join(' + ') : '<span class="muted">Descanso</span>';
-          const gymIds = items.filter((it) => it.type === 'gym').map((it) => it.routineId);
-          return `<div class="week-row ${i === today ? 'is-today' : ''}">
-            <button class="week-day" data-wd="${i}"><b>${name.slice(0, 3)}</b>${doneThisWeek.has(i) ? '<i>✓</i>' : ''}</button>
-            <button class="week-lbl" data-wd="${i}">${label}</button>
-            ${i === today && gymIds.length && !act ? `<button class="pill go" data-start="${gymIds.join(',')}">Empezar</button>` : '<span class="week-edit" aria-hidden="true">✎</span>'}
-          </div>`; }).join('')}
-      </div>
-      <p class="muted small">Toca un día para elegir qué entrenas ese día de la semana.</p>
 
       <h2 class="section">Mis grupos de ejercicios</h2>
       ${rs.map((r) => {

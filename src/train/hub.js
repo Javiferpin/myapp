@@ -94,8 +94,8 @@ function todayCard() {
   return `
     <section class="card today">
       <div class="row between"><div><div class="today-k">HOY</div><b class="today-d">${WEEKDAYS[wd(new Date())]} ${new Date().getDate()}</b></div>
-        ${!hasPlan ? '<a class="small" href="#/gym">Organiza tu semana ›</a>' : ''}</div>
-      ${empty ? `<p class="muted">${hasPlan ? '😴 Hoy toca descanso.' : 'Aún no has organizado tu semana.'}</p>` : rows.join('')}
+</div>
+      ${empty ? `<p class="muted">${hasPlan ? '😴 Hoy toca descanso.' : 'Aún no has apuntado nada hoy.'}</p>` : rows.join('')}
       <div class="row gap mt">
         <button class="btn ghost sm grow" data-free>＋ Gimnasio</button>
         <a class="btn ghost sm grow center" href="#/run/new">＋ Carrera</a>
