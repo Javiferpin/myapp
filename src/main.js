@@ -14,7 +14,6 @@ import { moneyHome, moneySettings, updateView, moneyTileText, applyPrivacy } fro
 import { calcView } from './money/calc.js';
 import { SECTIONS, isOn, setSection } from './sections.js';
 import { langTileText, langRoutes } from './lang/views.js';
-import { plannedFor } from './train/plan.js';
 import { workoutView, sessionView, runRest } from './gym/workout.js';
 import { historyView, progressView, exerciseView } from './gym/progress.js';
 import { finishedWorkouts, activeWorkout, doneSets } from './gym/stats.js';
@@ -129,9 +128,11 @@ function homeView(root) {
 
 function trainSubtitle(act) {
   if (act) return '● Entreno en curso';
-  const planned = plannedFor(new Date());
-  if (planned.length) return 'Hoy: ' + planned.map((it) => (it.type === 'gym' ? get(it.routineId)?.name : 'Correr')).join(' + ');
-  return 'Hoy: descanso';
+  const today = new Date().toDateString();
+  const done = finishedWorkouts().filter((w) => new Date(w.startedAt).toDateString() === today);
+  if (done.length) return 'Hoy: ' + done.map((w) => w.name).join(' + ') + ' ✓';
+  const last = finishedWorkouts()[0];
+  return last ? `Último entreno: ${fmtDate(last.startedAt, { weekday: 'short', day: 'numeric' })}` : 'Gimnasio, correr y más';
 }
 
 // ---------- Ajustes ----------

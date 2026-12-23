@@ -416,3 +416,4 @@ body.private .m-chart canvas { filter: blur(6px); }
 .answer { border-color: #1f5132; }
 .done-card { align-items: center; gap: 4px; padding: 24px; } .big-emoji { font-size: 48px; }
 .mark-btn { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); text-align: left; padding: 8px 0; }
+.quick-groups .chip { font-size: 15px; padding: 10px 14px; }

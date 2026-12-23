@@ -1,7 +1,7 @@
 // Portada de Entrenamiento: hoy, calendario, secciones y avisos
 import { get } from '../store.js';
 import { plural, esc, header, modal, fmtDate } from '../ui.js';
-import { getPlan, plannedFor, activitiesOn, activityMap, dayKey, fromKey, todayKey, WEEKDAYS, WD_SHORT, wd } from './plan.js';
+import { activitiesOn, activityMap, dayKey, fromKey, todayKey, WEEKDAYS, WD_SHORT, wd } from './plan.js';
 import { insights } from '../gym/coach.js';
 import { runInsights } from '../run/coach.js';
 import { finishedWorkouts, weeklySummary, workoutVolume } from '../gym/stats.js';
@@ -67,37 +67,22 @@ function streakDays() {
 // ---------- HOY ----------
 function todayCard() {
   const key = todayKey();
-  const planned = plannedFor(new Date());
   const { gym, run, active } = activitiesOn(key);
-  const plan = getPlan();
-  const hasPlan = plan.days.some((d) => d.length);
   const rows = [];
-
   if (active) rows.push(`<a class="today-row" href="#/gym/workout/${active.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(active.name)}</b><div class="muted small">En curso</div></div><span class="pill go">Continuar ›</span></a>`);
-  const gymIds = planned.filter((it) => it.type === 'gym').map((it) => it.routineId);
-  const doneGym = gym.filter((w) => workoutGroups(w).some((g) => gymIds.includes(g)));
-  if (gymIds.length && !doneGym.length && !active) {
-    const names = gymIds.map((id) => get(id)?.name).join(' + ');
-    const nEx = entriesFromGroups(gymIds).length;
-    rows.push(`<button class="today-row" data-start="${gymIds.join(',')}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(names)}</b><div class="muted small">${plural(nEx, 'ejercicio')}</div></div><span class="pill go">Empezar ›</span></button>`);
-  }
-  if (planned.some((it) => it.type === 'run')) {
-    rows.push(run.length
-      ? `<a class="today-row" href="#/run/edit/${run[0].id}"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Hecho · ${fmtKm(run[0].distanceKm)} en ${fmtDur(run[0].durationSec)}</div></div><span class="pill ok">✓</span></a>`
-      : `<a class="today-row" href="#/run/new"><span class="today-i">🏃</span><div class="grow"><b>Correr</b><div class="muted small">Apunta tu salida al volver</div></div><span class="pill go blue">Registrar ›</span></a>`);
-  }
-  // Lo hecho hoy que no estaba planificado
   for (const w of gym) rows.push(`<a class="today-row" href="#/gym/session/${w.id}"><span class="today-i">🏋️</span><div class="grow"><b>${esc(w.name)}</b><div class="muted small">Hecho · ${workoutVolume(w).sets} series</div></div><span class="pill ok">✓</span></a>`);
-  if (!planned.some((it) => it.type === 'run')) for (const r of run) rows.push(`<a class="today-row" href="#/run/edit/${r.id}"><span class="today-i">🏃</span><div class="grow"><b>${fmtKm(r.distanceKm)}</b><div class="muted small">Hecho · ${typeInfo(r.type)[1]}</div></div><span class="pill ok">✓</span></a>`);
-
-  const empty = !rows.length;
+  for (const r of run) rows.push(`<a class="today-row" href="#/run/edit/${r.id}"><span class="today-i">🏃</span><div class="grow"><b>${fmtKm(r.distanceKm)} · ${fmtDur(r.durationSec)}</b><div class="muted small">Hecho · ${typeInfo(r.type)[1]}</div></div><span class="pill ok">✓</span></a>`);
+  const rs = routines();
+  const quick = !active && rs.length ? `
+      <div class="muted small">¿Qué entrenas hoy?</div>
+      <div class="chips quick-groups">${rs.map((r) => `<button class="chip" data-start="${r.id}">🏋️ ${esc(r.name)}</button>`).join('')}</div>` : '';
   return `
     <section class="card today">
-      <div class="row between"><div><div class="today-k">HOY</div><b class="today-d">${WEEKDAYS[wd(new Date())]} ${new Date().getDate()}</b></div>
-        ${!hasPlan ? '<a class="small" href="#/gym">Organiza tu semana ›</a>' : ''}</div>
-      ${empty ? `<p class="muted">${hasPlan ? '😴 Hoy toca descanso.' : 'Aún no has organizado tu semana.'}</p>` : rows.join('')}
+      <div><div class="today-k">HOY</div><b class="today-d">${WEEKDAYS[wd(new Date())]} ${new Date().getDate()}</b></div>
+      ${rows.join('')}
+      ${quick}
       <div class="row gap mt">
-        <button class="btn ghost sm grow" data-free>＋ Gimnasio</button>
+        <button class="btn ghost sm grow" data-free>＋ ${rs.length ? 'Varios grupos / libre' : 'Gimnasio'}</button>
         <a class="btn ghost sm grow center" href="#/run/new">＋ Carrera</a>
       </div>
     </section>`;
@@ -111,13 +96,12 @@ function bindToday(root) {
 /** Elegir qué grupos se entrenan en una fecha (uno o varios, o sesión libre) */
 export function chooseGymDay(key) {
   const rs = routines();
-  const planned = plannedFor(fromKey(key)).filter((x) => x.type === 'gym').map((x) => x.routineId);
   modal(`
     <h2>¿Qué entrenas?</h2>
     <p class="muted small cap">${fmtDate(fromKey(key).toISOString(), { weekday: 'long', day: 'numeric', month: 'long' })}</p>
     ${rs.length ? `<p class="small">Marca uno o varios grupos. Luego podrás añadir más ejercicios sueltos.</p>
     <div class="check-list">
-      ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" ${planned.includes(r.id) ? 'checked' : ''}/> <span class="grow">🏋️ ${esc(r.name)}<br><span class="muted small">${plural((r.items || []).length, 'ejercicio')}</span></span></label>`).join('')}
+      ${rs.map((r) => `<label class="check-item"><input type="checkbox" data-r="${r.id}" /> <span class="grow">🏋️ ${esc(r.name)}<br><span class="muted small">${plural((r.items || []).length, 'ejercicio')}</span></span></label>`).join('')}
     </div>` : '<p class="muted small">Aún no tienes grupos de ejercicios. Si alguien te ha compartido los suyos, impórtalos; si no, empieza una sesión libre o crea tus grupos en Gimnasio.</p><a class="btn ghost full center" href="#/gym/import">📥 Importar grupos compartidos</a>'}
     <div class="row gap end"><button class="btn ghost" data-cancel>Cancelar</button><button class="btn primary" data-go>Empezar</button></div>`, (el, close) => {
     const upd = () => { const n = el.querySelectorAll('[data-r]:checked').length; el.querySelector('[data-go]').textContent = n ? `Empezar (${n} ${n === 1 ? 'grupo' : 'grupos'})` : 'Sesión libre'; };
@@ -134,7 +118,6 @@ function calendar() {
   const days = new Date(y, m + 1, 0).getDate();
   const offset = wd(first);
   const map = activityMap();
-  const plan = getPlan();
   const tk = todayKey();
   let cells = '';
   for (let i = 0; i < offset; i++) cells += '<span></span>';
@@ -142,10 +125,8 @@ function calendar() {
     const date = new Date(y, m, d);
     const k = dayKey(date);
     const a = map[k];
-    const future = k > tk;
-    const pl = future && plan.days[wd(date)].length;
-    cells += `<button class="cal-d ${k === tk ? 'today' : ''} ${a ? 'has' : ''} ${pl ? 'planned' : ''}" data-day="${k}">
-      <span>${d}</span><i>${a?.gym ? '<em class="g"></em>' : ''}${a?.run ? '<em class="r"></em>' : ''}${pl && !a ? '<em class="p"></em>' : ''}</i></button>`;
+    cells += `<button class="cal-d ${k === tk ? 'today' : ''} ${a ? 'has' : ''}" data-day="${k}">
+      <span>${d}</span><i>${a?.gym ? '<em class="g"></em>' : ''}${a?.run ? '<em class="r"></em>' : ''}</i></button>`;
   }
   const monthName = first.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
   const inMonth = Object.keys(map).filter((k) => k.startsWith(`${y}-${String(m + 1).padStart(2, '0')}`));
@@ -156,7 +137,7 @@ function calendar() {
       <button class="icon-btn sm" data-next>›</button>
     </div>
     <div class="cal-g">${WD_SHORT.map((x) => `<span class="cal-w">${x}</span>`).join('')}${cells}</div>
-    <div class="cal-leg muted small"><span><em class="g"></em> Gimnasio</span><span><em class="r"></em> Correr</span><span><em class="p"></em> Planificado</span><span>${inMonth.length} días activos</span></div>`;
+    <div class="cal-leg muted small"><span><em class="g"></em> Gimnasio</span><span><em class="r"></em> Correr</span><span>${inMonth.length} días activos</span></div>`;
 }
 
 function bindCal(root) {
@@ -171,13 +152,10 @@ function bindCal(root) {
 export function dayView(root, { key }) {
   const date = fromKey(key);
   const { gym, run, active } = activitiesOn(key);
-  const planned = plannedFor(date);
   const future = key > todayKey();
   root.innerHTML = `
     ${header(fmtDate(date.toISOString(), { weekday: 'long', day: 'numeric', month: 'long' }), { back: '#/train' })}
     <main class="page">
-      ${planned.length ? `<div class="card"><div class="muted small">Planificado para los ${WEEKDAYS[wd(date)].toLowerCase()}</div>
-        ${planned.map((it) => `<div>${it.type === 'gym' ? '🏋️ ' + esc(get(it.routineId)?.name || '') : '🏃 Correr'}</div>`).join('')}</div>` : ''}
       ${active ? `<a class="card tap list-card banner" href="#/gym/workout/${active.id}"><div><b>${esc(active.name)}</b><div class="muted small">En curso</div></div><span class="chev">Continuar ›</span></a>` : ''}
       ${gym.map((w) => { const { sets, volume } = workoutVolume(w); return `
         <a class="card tap list-card" href="#/gym/session/${w.id}"><span class="today-i">🏋️</span>

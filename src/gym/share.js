@@ -30,25 +30,23 @@ export function buildPackage(withPlan) {
 }
 
 export function shareModal() {
-  let withPlan = true;
+  let withPlan = false;
   const render = (el) => {
     const pkg = buildPackage(withPlan);
     const link = `${APP_URL}#/gym/import/${enc(pkg)}`;
-    el.querySelector('[data-sum]').innerHTML = `${pkg.groups.length} grupos · ${pkg.ex.length} ejercicios${withPlan ? ' · tu semana' : ''}`;
+    el.querySelector('[data-sum]').innerHTML = `${pkg.groups.length} grupos · ${pkg.ex.length} ejercicios`;
     el._link = link;
   };
   modal(`
     <h2>🔗 Compartir mis grupos</h2>
     <p class="muted small">Comparte tus grupos (Pecho, Pierna…) con sus ejercicios, series y repeticiones. <b>No incluye</b> tus pesos, entrenos ni récords.</p>
     <div class="card"><b data-sum></b></div>
-    <label class="check-item"><input type="checkbox" data-plan checked /> Incluir también mi semana (qué grupo toca cada día)</label>
     <button class="btn primary full" data-copy>Copiar enlace</button>
     ${navigator.share ? '<button class="btn ghost full" data-native>Enviar por WhatsApp u otra app…</button>' : ''}
     <p class="muted small">Quien lo abra con su usuario de MyApp verá los grupos y podrá importarlos a su cuenta.</p>
     <button class="btn ghost full" data-close>Cerrar</button>`,
   (el, close) => {
     render(el);
-    el.querySelector('[data-plan]').onchange = (e) => { withPlan = e.target.checked; render(el); };
     el.querySelector('[data-copy]').onclick = async () => { toast((await copyText(el._link)) ? 'Enlace copiado 👍' : 'No se pudo copiar'); };
     el.querySelector('[data-native]')?.addEventListener('click', async () => { try { await navigator.share({ title: 'Mis grupos de MyApp', text: 'Mis grupos de entreno para MyApp:', url: el._link }); } catch {} });
     el.querySelector('[data-close]').onclick = close;
@@ -76,7 +74,6 @@ export function importView(root, { code }) {
         <p class="muted">Se añadirán a tu cuenta estos grupos. Tus pesos y entrenos siguen siendo solo tuyos.</p>
         ${pkg.groups.map((g) => `<div class="card"><b>🏋️ ${esc(g.n)}${existing.includes(g.n.toLowerCase()) ? ' <span class="badge">se actualizará</span>' : ''}</b>
           <div class="muted small">${g.i.map((it) => `${esc(it[0])} (${it[1]}×${it[2] ?? '–'})`).join(' · ') || 'Sin ejercicios'}</div></div>`).join('')}
-        ${pkg.plan ? `<label class="check-item"><input type="checkbox" data-plan checked /> <span>Usar también esta semana:<br><span class="muted small">${pkg.plan.map((d, i) => (d.length ? `${WEEKDAYS[i].slice(0, 3)}: ${d.map((x) => (x === 'run' ? 'Correr' : x)).join(' + ')}` : null)).filter(Boolean).join(' · ') || 'todo descanso'}</span></span></label>` : ''}
         <button class="btn primary full big" data-go>Importar a mi cuenta</button>`}
     </main>`;
   root.querySelector('[data-read]')?.addEventListener('click', () => {
@@ -101,9 +98,6 @@ export function importView(root, { code }) {
       const id = put('routine', { ...(cur || {}), name: g.n, items, order: cur?.order ?? routines().length + idx });
       groupIds.set(g.n, id);
     });
-    if (pkg.plan && root.querySelector('[data-plan]')?.checked) {
-      savePlan({ days: pkg.plan.map((d) => d.map((x) => (x === 'run' ? { type: 'run' } : groupIds.get(x) ? { type: 'gym', routineId: groupIds.get(x) } : null)).filter(Boolean)) });
-    }
     toast(`✅ ${pkg.groups.length} grupos importados${newEx ? ` · ${newEx} ejercicios nuevos` : ''}`, 3500);
     location.hash = '#/gym';
   });
