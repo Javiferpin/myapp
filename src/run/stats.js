@@ -73,13 +73,26 @@ export const DISTANCES = [
  * Mejores marcas: para cada distancia, mejor tiempo entre las salidas
  * de esa distancia o algo más largas (hasta +15%), proporcional al ritmo.
  */
+/** Marcas personales apuntadas a mano (p. ej. de antes de usar la app) */
+export const manualPRs = () => list('runpr');
+export const manualPRFor = (d) => manualPRs().find((x) => Math.abs(x.distance - d) < 0.01) || null;
+
+/**
+ * Mejores marcas: para cada distancia, lo mejor entre tus salidas
+ * (de esa distancia o algo más largas, hasta +15 %, proporcional al ritmo) y tus marcas a mano.
+ */
 export function bestMarks(excludeId) {
   const all = runs().filter((r) => r.id !== excludeId && pace(r));
   return DISTANCES.map(([d, label]) => {
     const cand = all.filter((r) => r.distanceKm >= d * 0.99 && r.distanceKm <= d * 1.15);
-    if (!cand.length) return { d, label, best: null };
-    const best = cand.reduce((a, b) => (pace(b) < pace(a) ? b : a));
-    return { d, label, best, time: pace(best) * d, exact: best.distanceKm <= d * 1.02 };
+    const fromRun = cand.length ? cand.reduce((a, b) => (pace(b) < pace(a) ? b : a)) : null;
+    const runTime = fromRun ? pace(fromRun) * d : null;
+    const man = manualPRFor(d);
+    const manual = man ? { d, label, best: man, time: man.timeSec, exact: true, manual: true, date: man.date || null } : null;
+    const run = fromRun ? { d, label, best: fromRun, time: runTime, exact: fromRun.distanceKm <= d * 1.02, manual: false, date: fromRun.date } : null;
+    if (manual && (!run || manual.time <= run.time)) return manual;
+    if (run) return run;
+    return { d, label, best: null };
   });
 }
 

@@ -1,7 +1,7 @@
 // Motor de Objetivos: progreso de retos, propuestas, XP/niveles y logros
 import { list, get, put, scopedId } from '../store.js';
 import { finishedWorkouts, exerciseHistory, doneSets, increment, recommend, weeklySummary } from '../gym/stats.js';
-import { runs, pace, fmtDur, DISTANCES } from '../run/stats.js';
+import { runs, pace, fmtDur, DISTANCES, manualPRs } from '../run/stats.js';
 import { latestWeight } from '../body/views.js';
 
 const DAY = 86400000;
@@ -26,7 +26,10 @@ function bestRepsSince(exId, since) {
 /** Mejor tiempo (s) para una distancia entre salidas de esa distancia o algo más largas */
 export function bestTimeFor(d, since) {
   const cand = runs().filter((r) => (!since || r.date >= since) && pace(r) && r.distanceKm >= d * 0.99 && r.distanceKm <= d * 1.15);
-  return cand.length ? Math.min(...cand.map((r) => pace(r) * d)) : null;
+  const times = cand.map((r) => pace(r) * d);
+  const man = manualPRs().find((x) => Math.abs(x.distance - d) < 0.01 && (!since || (x.date || x.createdAt || '') >= since));
+  if (man) times.push(man.timeSec);
+  return times.length ? Math.min(...times) : null;
 }
 /** Predicción de tiempo para una distancia a partir de tu mejor marca (fórmula de Riegel) */
 export function predictTime(d) {
